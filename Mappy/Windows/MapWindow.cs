@@ -42,6 +42,15 @@ public class MapWindow : Window
     private readonly MapLocationCard mapLocationCard = new();
     private readonly DeferredSaveGate boundsSaveGate = new();
     private readonly ChromeFade toolbarFade = new();
+    private readonly FollowReturnState followReturn = new();
+
+    /// <summary>跟隨開著、但因為拖曳暫時離開（或正在回程）。</summary>
+    public bool IsFollowAway => System.SystemConfig.FollowPlayer && followReturn.IsAway;
+
+    /// <summary>暫離中按了跟隨／置中玩家：立刻平滑回到角色。</summary>
+    public void ReturnToFollow() => followReturn.ReturnNow(NowSeconds(), System.MapRenderer.DrawOffset);
+
+    private static double NowSeconds() => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
     public MapWindow() : base("###MappyMapWindow", new Vector2(400.0f, 250.0f))
     {
@@ -86,6 +95,9 @@ public class MapWindow : Window
 
     public override void OnOpen()
     {
+        // 拖曳暫離只在這一次開著的地圖有效，重開就照一般跟隨。
+        followReturn.Reset();
+
         if (ProcessingCommand) {
             ProcessingCommand = false;
             System.SystemConfig.FollowPlayer = false;
@@ -417,13 +429,41 @@ public class MapWindow : Window
             AgentMap.Instance()->Hide();
         }
 
-        if (System.SystemConfig.FollowPlayer && Service.ObjectTable is { LocalPlayer: { } localPlayer }) {
-            System.MapRenderer.CenterOnGameObject(localPlayer);
-        }
+        UpdateFollow();
 
         if (System.SystemConfig.LockCenterOnMap) {
             System.SystemConfig.FollowPlayer = false;
             System.MapRenderer.DrawOffset = Vector2.Zero;
+        }
+    }
+
+    private unsafe void UpdateFollow()
+    {
+        if (!System.SystemConfig.FollowPlayer) {
+            followReturn.Reset();
+            return;
+        }
+
+        // 角色每幀重查、只取位置數值，不跨幀保存物件。
+        if (Service.ObjectTable is not { LocalPlayer: { } localPlayer }) return;
+
+        var playerCoordinate = new Vector2(localPlayer.Position.X, localPlayer.Position.Z);
+        var now = NowSeconds();
+
+        if (followReturn.Phase is FollowReturnPhase.Suspended) {
+            var agent = AgentMap.Instance();
+            followReturn.Update(now, System.MapRenderer.DrawOffset, System.SystemConfig.FollowReturnTrigger, System.SystemConfig.FollowReturnIdleSeconds,
+                localPlayer.Position, IsFocused, agent->SelectedMapId == agent->CurrentMapId);
+        }
+
+        switch (followReturn.Phase) {
+            case FollowReturnPhase.Following:
+                System.MapRenderer.CenterOnCoordinate(playerCoordinate);
+                break;
+
+            case FollowReturnPhase.Returning:
+                System.MapRenderer.DrawOffset = followReturn.ReturnOffset(now, MapRenderer.MapRenderer.GetCenterOffset(playerCoordinate));
+                break;
         }
     }
 
@@ -502,6 +542,8 @@ public class MapWindow : Window
         if (ImGui.GetIO().MouseWheel is 0) return;
         if (!HoveredFlags.HasFlag(HoverFlags.WindowInnerFrame)) return;
 
+        followReturn.Interact(NowSeconds());
+
         if (System.SystemConfig.UseLinearZoom) {
             MapRenderer.MapRenderer.Scale += System.SystemConfig.ZoomSpeed * ImGui.GetIO().MouseWheel;
         }
@@ -521,6 +563,10 @@ public class MapWindow : Window
     private void ProcessMapDragEnd()
     {
         if (ImGui.IsMouseReleased(ImGuiMouseButton.Left)) {
+            if (isDragStarted) {
+                followReturn.EndDrag(NowSeconds(), Service.ObjectTable.LocalPlayer?.Position);
+            }
+
             isDragStarted = false;
         }
     }
@@ -531,7 +577,13 @@ public class MapWindow : Window
         if (ImGui.GetWindowSize() == lastWindowSize) {
             if (ImGui.IsItemClicked(ImGuiMouseButton.Left) && !isDragStarted) {
                 isDragStarted = true;
-                System.SystemConfig.FollowPlayer = false;
+
+                if (System.SystemConfig.FollowReturnAfterDrag && System.SystemConfig.FollowPlayer) {
+                    followReturn.BeginDrag();
+                }
+                else {
+                    System.SystemConfig.FollowPlayer = false;
+                }
             }
         }
         else {
@@ -562,6 +614,7 @@ public class MapWindow : Window
             ActivationPath = "/map/follow",
             Delegate = _ =>
             {
+                followReturn.Reset();
                 System.SystemConfig.FollowPlayer = true;
                 SystemConfig.Save();
             },

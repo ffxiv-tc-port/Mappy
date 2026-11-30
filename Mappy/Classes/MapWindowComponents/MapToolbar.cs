@@ -56,7 +56,7 @@ public unsafe class MapToolbar
         ImGui.SameLine();
 
         using (var _ = ImRaii.PushColor(ImGuiCol.Button, ImGui.GetStyle().GetColor(ImGuiCol.ButtonActive), System.SystemConfig.FollowPlayer)) {
-            if (MappyGuiTweaks.IconButton(FontAwesomeIcon.LocationArrow, "follow", "切換跟隨玩家")) {
+            if (MappyGuiTweaks.IconButton(FontAwesomeIcon.LocationArrow, "follow", GetFollowTooltip())) {
                 ToggleFollow();
             }
         }
@@ -155,7 +155,7 @@ public unsafe class MapToolbar
                 if (CardButton(FontAwesomeIcon.LayerGroup, "layers", "顯示地圖樓層", false)) ImGui.OpenPopup(LayersPopupId);
 
                 SameLineWithDivider(groupGap, buttonHeight);
-                if (CardButton(FontAwesomeIcon.LocationArrow, "follow", "切換跟隨玩家", System.SystemConfig.FollowPlayer)) ToggleFollow();
+                if (CardButton(FontAwesomeIcon.LocationArrow, "follow", GetFollowTooltip(), System.SystemConfig.FollowPlayer)) ToggleFollow();
                 ImGui.SameLine(0.0f, spacing);
                 if (CardButton(FontAwesomeIcon.ArrowsToCircle, "centerPlayer", "以玩家為中心", false)) CenterOnPlayer();
                 ImGui.SameLine(0.0f, spacing);
@@ -215,8 +215,26 @@ public unsafe class MapToolbar
         AgentMap.Instance()->ReceiveEvent(&returnValue, &valueArgs, 1, 0);
     }
 
+    private static string GetFollowTooltip()
+    {
+        if (!System.MapWindow.IsFollowAway) return "切換跟隨玩家";
+
+        return System.SystemConfig.FollowReturnTrigger switch
+        {
+            FollowReturnTrigger.Idle => "跟隨玩家（拖曳後暫時離開：閒置一段時間後自動回去）\n按這裡立刻回去",
+            FollowReturnTrigger.WindowUnfocused => "跟隨玩家（拖曳後暫時離開：地圖失去焦點時自動回去）\n按這裡立刻回去",
+            _ => "跟隨玩家（拖曳後暫時離開：角色移動時自動回去）\n按這裡立刻回去",
+        };
+    }
+
     private static void ToggleFollow()
     {
+        // 拖曳後暫離中按跟隨＝「回去」，不是關掉跟隨。
+        if (System.MapWindow.IsFollowAway) {
+            System.MapWindow.ReturnToFollow();
+            return;
+        }
+
         System.SystemConfig.FollowPlayer = !System.SystemConfig.FollowPlayer;
 
         if (System.SystemConfig.FollowPlayer) {
@@ -227,6 +245,11 @@ public unsafe class MapToolbar
     private static void CenterOnPlayer()
     {
         if (Service.ObjectTable.LocalPlayer is null) return;
+
+        if (System.MapWindow.IsFollowAway) {
+            System.MapWindow.ReturnToFollow();
+            return;
+        }
 
         // Don't center on player if we are already following the player.
         if (!System.SystemConfig.FollowPlayer) {

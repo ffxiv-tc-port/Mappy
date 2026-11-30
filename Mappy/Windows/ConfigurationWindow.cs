@@ -45,6 +45,7 @@ public class MapFunctionsTab : ITabItem
     // 與 Enum.GetValues(typeof(CenterTarget)) 同序；描述仍每幀走 GetDescription（翻譯可在執行期切換）。
     private static readonly CenterTarget[] CenterTargets = Enum.GetValues<CenterTarget>();
     private static readonly ChromeStyle[] ChromeStyles = Enum.GetValues<ChromeStyle>();
+    private static readonly FollowReturnTrigger[] FollowReturnTriggers = Enum.GetValues<FollowReturnTrigger>();
 
     public string Name => "地圖功能";
 
@@ -78,6 +79,11 @@ public class MapFunctionsTab : ITabItem
             ImGuiHelpers.ScaledDummy(5.0f);
 
             DrawCenterModeRadio();
+        }
+
+        ImGuiTweaks.Header("拖曳地圖");
+        using (ImRaii.PushIndent()) {
+            configChanged |= DrawFollowReturnOptions();
         }
 
         ImGuiTweaks.Header("連結行為");
@@ -171,6 +177,33 @@ public class MapFunctionsTab : ITabItem
         if (configChanged) {
             SystemConfig.Save();
         }
+    }
+
+    private static bool DrawFollowReturnOptions()
+    {
+        var changed = MappyGuiTweaks.Checkbox("拖曳後自動回到跟隨", ref System.SystemConfig.FollowReturnAfterDrag,
+            "跟隨玩家開著時拖曳地圖，只是暫時離開跟隨；下面的條件滿足後，地圖會平滑移回角色。\n" +
+            "暫離時按工具列的「跟隨」或「以玩家為中心」會立刻回去；按「以地圖為中心」、用搜尋跳到別處才會真的關掉跟隨。\n" +
+            "關閉＝原本的行為：一拖曳就關掉跟隨。");
+
+        using (ImRaii.Disabled(!System.SystemConfig.FollowReturnAfterDrag)) {
+            using (ImRaii.PushIndent()) {
+                foreach (var trigger in FollowReturnTriggers) {
+                    if (trigger != FollowReturnTriggers[0]) ImGui.SameLine();
+
+                    if (ImGui.RadioButton($"{trigger.GetDescription()}##followReturn", System.SystemConfig.FollowReturnTrigger == trigger)) {
+                        System.SystemConfig.FollowReturnTrigger = trigger;
+                        changed = true;
+                    }
+                }
+
+                if (System.SystemConfig.FollowReturnTrigger is FollowReturnTrigger.Idle) {
+                    changed |= ImGui.DragFloat("閒置秒數##followReturn", ref System.SystemConfig.FollowReturnIdleSeconds, 0.1f, 1.0f, 60.0f, "%.1f 秒");
+                }
+            }
+        }
+
+        return changed;
     }
 
     private static bool DrawChromeStyleRadio()

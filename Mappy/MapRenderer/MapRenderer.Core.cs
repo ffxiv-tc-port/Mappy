@@ -79,7 +79,10 @@ public unsafe partial class MapRenderer : IDisposable
 
     public void CenterOnGameObject(IGameObject obj) => CenterOnCoordinate(new Vector2(obj.Position.X, obj.Position.Z));
 
-    public void CenterOnCoordinate(Vector2 coord) => DrawOffset = -coord * DrawHelpers.GetMapScaleFactor() + DrawHelpers.GetMapOffsetVector();
+    public void CenterOnCoordinate(Vector2 coord) => DrawOffset = GetCenterOffset(coord);
+
+    /// <summary>置中在這個世界座標（X, Z）時的 DrawOffset，不套用。</summary>
+    public static Vector2 GetCenterOffset(Vector2 coord) => -coord * DrawHelpers.GetMapScaleFactor() + DrawHelpers.GetMapOffsetVector();
 
     public void DrawBaseTexture()
     {

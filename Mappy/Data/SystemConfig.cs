@@ -65,6 +65,12 @@ public class SystemConfig : CharacterConfiguration
     public bool KeepOpen = false;
     public bool FollowOnOpen = false;
     public bool FollowPlayer = true;
+
+    // 拖曳地圖只是暫時離開跟隨，條件滿足後平滑回到角色；關掉＝原本的「一拖就關掉跟隨」。
+    // 缺鍵的舊設定檔也會拿到這些初始值（＝開）；列舉以數字存。
+    public bool FollowReturnAfterDrag = true;
+    public FollowReturnTrigger FollowReturnTrigger = FollowReturnTrigger.PlayerMoves;
+    public float FollowReturnIdleSeconds = 5.0f;
     public CenterTarget CenterOnOpen = CenterTarget.Disabled;
     public bool ScalePlayerCone = false;
     public float ConeSize = 150.0f;
