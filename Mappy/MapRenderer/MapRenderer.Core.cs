@@ -35,6 +35,10 @@ public unsafe partial class MapRenderer : IDisposable
     private long blendGeneration;
     private BlendResult? completedBlend;
     private uint lastMissingTextureMapId;
+    private long blendLoadStartTimestamp;
+
+    // 解碼通常約 50 ms，「載入中」只在拖得比這久時才寫，不然每次換圖都閃一下。
+    private const double LoadingTextDelayMilliseconds = 200;
 
     // 視窗連續顯示不到這麼久就不解碼：換角登入後原生地圖會閃開一幀就關，那種開窗看不到底圖。
     // 用時間不用幀數：高更新率下一閃也有好幾幀。只畫一幀的開窗經過時間是 0，一定略過。
@@ -114,6 +118,7 @@ public unsafe partial class MapRenderer : IDisposable
                 Service.Log.Information($"[Mappy] MapId {agent->SelectedMapId} 沒有可用的地圖材質路徑，略過底圖繪製。");
             }
 
+            DrawEmptyStateText("這個區域沒有地圖");
             return;
         }
 
@@ -147,7 +152,21 @@ public unsafe partial class MapRenderer : IDisposable
                 ImGui.SetCursorPos(DrawPosition);
                 ImGui.Image(blendedTexture.Handle, blendedTexture.Size * Scale);
             }
+            else if (blendedPath == bgPath) {
+                DrawEmptyStateText("地圖圖片讀取失敗（詳情見記錄檔）");
+            }
+            else if (blendLoadStarted && Stopwatch.GetElapsedTime(blendLoadStartTimestamp).TotalMilliseconds >= LoadingTextDelayMilliseconds) {
+                DrawEmptyStateText("正在載入地圖…");
+            }
         }
+    }
+
+    // 只用繪圖清單畫字、不建立 ImGui 項目：呼叫端緊接著用 IsItemHovered 判斷地圖貼圖有沒有被指到。
+    private static void DrawEmptyStateText(string text)
+    {
+        var center = ImGui.GetWindowPos() + ImGui.GetWindowSize() / 2.0f;
+        var position = center - ImGui.CalcTextSize(text) / 2.0f;
+        ImGui.GetWindowDrawList().AddText(new Vector2(MathF.Round(position.X), MathF.Round(position.Y)), ImGui.GetColorU32(ImGuiCol.TextDisabled), text);
     }
 
     private void TrackVisibleFrames()
@@ -170,6 +189,7 @@ public unsafe partial class MapRenderer : IDisposable
     private void StartBlendLoad(string bgPath, AgentMap* agent)
     {
         blendLoadStarted = true;
+        blendLoadStartTimestamp = Stopwatch.GetTimestamp();
 
         // 路徑在繪製執行緒上抄成字串；背景只拿這份快照，不讀 AgentMap。
         var request = new BlendRequest(
