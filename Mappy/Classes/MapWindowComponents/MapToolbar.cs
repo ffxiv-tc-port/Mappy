@@ -19,13 +19,13 @@ public unsafe class MapToolbar
 {
     public void Draw()
     {
-        var toolbarSize = new Vector2(ImGui.GetContentRegionMax().X, 33.0f * ImGuiHelpers.GlobalScale);
+        var toolbarSize = new Vector2(ImGui.GetContentRegionMax().X, UiScale.FontPx(33.0f));
 
         using var childBackgroundStyle = ImRaii.PushColor(ImGuiCol.ChildBg, Vector4.Zero with { W = System.SystemConfig.ToolbarFade });
         using var toolbarChild = ImRaii.Child("toolbar_child", toolbarSize);
         if (!toolbarChild) return;
 
-        ImGui.SetCursorPos(new Vector2(5.0f, 5.0f));
+        ImGui.SetCursorPos(new Vector2(UiScale.FontPx(5.0f), UiScale.FontPx(5.0f)));
 
         if (MappyGuiTweaks.IconButton(FontAwesomeIcon.ArrowUp, "up", "開啟上一層地圖")) {
             var valueArgs = new AtkValue
@@ -107,7 +107,7 @@ public unsafe class MapToolbar
         var offset = System.SystemConfig.HideWindowFrame ? 50.0f : 25.0f;
 
         ImGui.SameLine();
-        ImGui.SetCursorPosX(ImGui.GetContentRegionMax().X - offset * ImGuiHelpers.GlobalScale - ImGui.GetStyle().ItemSpacing.X);
+        ImGui.SetCursorPosX(ImGui.GetContentRegionMax().X - UiScale.FontPx(offset) - ImGui.GetStyle().ItemSpacing.X);
 
         if (MappyGuiTweaks.IconButton(FontAwesomeIcon.Cog, "settings", "開啟設定")) {
             System.ConfigWindow.UnCollapseOrShow();

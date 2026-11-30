@@ -390,7 +390,7 @@ public class MapWindow : Window
         ImGuiHelpers.ScaledDummy(30.0f);
         ImGui.SetCursorPosX(ImGui.GetContentRegionAvail().X / 3.0f);
         using (ImRaii.Disabled(!(ImGui.GetIO().KeyShift && ImGui.GetIO().KeyCtrl))) {
-            if (ImGui.Button("我瞭解了", new Vector2(ImGui.GetContentRegionAvail().X / 2.0f, 23.0f * ImGuiHelpers.GlobalScale))) {
+            if (ImGui.Button("我瞭解了", new Vector2(ImGui.GetContentRegionAvail().X / 2.0f, UiScale.FontPx(23.0f)))) {
                 System.SystemConfig.AcceptedSpoilerWarning = true;
                 SystemConfig.Save();
             }

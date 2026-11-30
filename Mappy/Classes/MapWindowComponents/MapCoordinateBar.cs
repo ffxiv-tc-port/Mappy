@@ -14,9 +14,12 @@ public unsafe class MapCoordinateBar
     private readonly ReusedText characterText = new();
     private readonly ReusedText cursorText = new();
 
+    // 出廠字級下列高＝16＋2×2＝20，與舊的固定高度相同；字放大時列跟著高，不再切到字的下緣。
+    private const float TextPadding = 2.0f;
+
     public void Draw(bool isMapHovered, Vector2 mapDrawOffset)
     {
-        var coordinateBarSize = new Vector2(ImGui.GetContentRegionMax().X, 20.0f * ImGuiHelpers.GlobalScale);
+        var coordinateBarSize = new Vector2(ImGui.GetContentRegionMax().X, ImGui.GetTextLineHeight() + UiScale.FontPx(TextPadding) * 2.0f);
         ImGui.SetCursorPos(ImGui.GetContentRegionMax() - coordinateBarSize);
 
         using var childBackgroundStyle = ImRaii.PushColor(ImGuiCol.ChildBg, Vector4.Zero with { W = System.SystemConfig.CoordinateBarFade });
@@ -33,7 +36,7 @@ public unsafe class MapCoordinateBar
             ? characterText.Get(buffer[..characterLength])
             : $"角色  {characterMapPosition.X:F1}  {characterMapPosition.Y:F1}";
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 2.0f * ImGuiHelpers.GlobalScale);
+        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + UiScale.FontPx(TextPadding));
 
         var characterStringSize = ImGui.CalcTextSize(characterPosition);
         ImGui.SetCursorPosX(ImGui.GetContentRegionMax().X / 3.0f - characterStringSize.X / 2.0f);
