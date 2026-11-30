@@ -355,7 +355,7 @@ public unsafe partial class MapRenderer
             case RouteHoverKind.EntryLine: {
                 var entry = routeItems[routeHoverItem].Entry;
                 GetEntryStyle(entry, out var color, out _, out _);
-                HoverCard.AddSwatch(color, $"{entry.Source} 的路線（{entry.Points.Length} 點）", GetStateText(entry.State), HoverCardOrder.Route);
+                HoverCard.AddSwatch(color, $"{IpcSourceNames.Display(entry.Source)} 的路線（{entry.Points.Length} 點）", GetStateText(entry.State), HoverCardOrder.Route);
                 break;
             }
 
@@ -363,7 +363,7 @@ public unsafe partial class MapRenderer
                 var entry = routeItems[routeHoverItem].Entry;
                 GetEntryStyle(entry, out var color, out _, out _);
                 var label = entry.Labels is { } labels && labels[routeHoverPoint].Length > 0 ? labels[routeHoverPoint] : $"第 {routeHoverPoint + 1} 點";
-                HoverCard.AddSwatch(color, label, $"來源：{entry.Source}（{GetStateText(entry.State)}）", HoverCardOrder.Route);
+                HoverCard.AddSwatch(color, label, $"來源：{IpcSourceNames.Display(entry.Source)}（{GetStateText(entry.State)}）", HoverCardOrder.Route);
                 break;
             }
         }

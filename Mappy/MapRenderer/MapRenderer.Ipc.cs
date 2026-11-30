@@ -65,10 +65,10 @@ public unsafe partial class MapRenderer
 
         // 沒有提示文字時至少要讓使用者看得出這個標記是誰放的。
         if (marker.Tooltip.Length is 0) {
-            HoverCard.Add(marker.IconId, marker.Source, null, HoverCardOrder.Plugin);
+            HoverCard.Add(marker.IconId, IpcSourceNames.Display(marker.Source), null, HoverCardOrder.Plugin);
         }
         else {
-            HoverCard.Add(marker.IconId, marker.Tooltip, $"來源：{marker.Source}", HoverCardOrder.Plugin);
+            HoverCard.Add(marker.IconId, marker.Tooltip, $"來源：{IpcSourceNames.Display(marker.Source)}", HoverCardOrder.Plugin);
         }
     }
 }

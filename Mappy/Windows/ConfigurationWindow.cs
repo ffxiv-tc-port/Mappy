@@ -393,7 +393,7 @@ public class IpcMarkerTab : ITabItem
             foreach (var (source, count) in sources.OrderBy(entry => entry.Source)) {
                 var enabled = !System.SystemConfig.IpcSourceEnabled.TryGetValue(source, out var value) || value;
 
-                if (ImGui.Checkbox($"{source}##ipcSource{source}", ref enabled)) {
+                if (ImGui.Checkbox($"{IpcSourceNames.Display(source)}##ipcSource{source}", ref enabled)) {
                     System.SystemConfig.IpcSourceEnabled[source] = enabled;
                     configChanged = true;
                 }
@@ -467,7 +467,7 @@ public class RouteOverlayTab : ITabItem
         foreach (var source in rowSources) {
             var enabled = !System.SystemConfig.IpcSourceEnabled.TryGetValue(source, out var value) || value;
 
-            if (ImGui.Checkbox($"{source}##routeOverlaySource{source}", ref enabled)) {
+            if (ImGui.Checkbox($"{IpcSourceNames.Display(source)}##routeOverlaySource{source}", ref enabled)) {
                 System.SystemConfig.IpcSourceEnabled[source] = enabled;
                 changed = true;
             }

@@ -17,6 +17,8 @@ namespace Mappy.Classes.MapWindowComponents;
 
 public unsafe class MapToolbar
 {
+    private readonly MarkerFilterPopup markerFilter = new();
+
     public void Draw()
     {
         var toolbarSize = new Vector2(ImGui.GetContentRegionMax().X, UiScale.FontPx(33.0f));
@@ -103,6 +105,9 @@ public unsafe class MapToolbar
                 SystemConfig.Save();
             }
         }
+
+        ImGui.SameLine();
+        markerFilter.DrawButton(MappyGuiTweaks.IconButton);
 
         var offset = System.SystemConfig.HideWindowFrame ? 50.0f : 25.0f;
 
