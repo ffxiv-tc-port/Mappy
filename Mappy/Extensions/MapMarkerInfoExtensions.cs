@@ -146,12 +146,20 @@ public static class MapMarkerInfoExtensions
     {
         if (marker.DataKey is 0) return;
 
+        TeleportToAetheryte(marker.DataKey);
+    }
+
+    /// <summary>點地圖上的乙太之光標記與地圖搜尋的傳送鈕共用這一條，兩邊行為必須一致。</summary>
+    /// <returns>true＝交給 Lifestream 走乙太網；false＝用遊戲傳送。</returns>
+    public static bool TeleportToAetheryte(uint aetheryteRowId)
+    {
         // 這一列其實是乙太網分店時，Telepo 傳送不過去（它只認母乙太之光），交給 Lifestream 走乙太網。
-        if (Service.DataManager.GetExcelSheet<Aetheryte>().GetRowOrDefault(marker.DataKey) is { IsAetheryte: false }) {
-            if (System.LifestreamIpc.TryHandleAethernetShardClick(marker.DataKey)) return;
+        if (Service.DataManager.GetExcelSheet<Aetheryte>().GetRowOrDefault(aetheryteRowId) is { IsAetheryte: false }) {
+            if (System.LifestreamIpc.TryHandleAethernetShardClick(aetheryteRowId)) return true;
         }
 
-        System.Teleporter.Teleport(marker.DataKey);
+        System.Teleporter.Teleport(aetheryteRowId);
+        return false;
     }
 
     private static void OnAethernetClicked(ref MapMarkerInfo marker)

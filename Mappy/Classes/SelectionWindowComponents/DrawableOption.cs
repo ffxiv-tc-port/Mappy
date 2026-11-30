@@ -89,9 +89,13 @@ public abstract class DrawableOption
         ImGui.TextUnformatted($"{Map.Id}");
 
         ImGui.TableNextColumn();
-        ImGui.TextUnformatted(ExtraLineLong);
+        DrawExtraLineLong();
 
         ImGui.TableNextColumn();
-        ImGui.TextUnformatted(ExtraLineShort);
+        DrawExtraLineShort();
     }
+
+    protected virtual void DrawExtraLineLong() => ImGui.TextUnformatted(ExtraLineLong);
+
+    protected virtual void DrawExtraLineShort() => ImGui.TextUnformatted(ExtraLineShort);
 }
