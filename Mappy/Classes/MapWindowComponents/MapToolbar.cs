@@ -27,6 +27,9 @@ public unsafe class MapToolbar
     /// <summary>上一幀有沒有開著工具列的彈出窗（樓層、標記篩選）；卡片樣式靠它在選單開著時不淡出。</summary>
     public bool IsPopupOpen => layersPopupOpen || markerFilter.IsOpen;
 
+    /// <summary>最近一次算出的卡片工具列大小（地點卡用來避開）；還沒畫過是 0。</summary>
+    public Vector2 LastCardSize { get; private set; }
+
     /// <summary>經典樣式：整寬的工具列帶。</summary>
     public void Draw()
     {
@@ -133,6 +136,7 @@ public unsafe class MapToolbar
             padding * 2.0f + buttonCount * buttonWidth + (buttonCount - groupCount) * spacing + (groupCount - 1) * groupGap,
             padding * 2.0f + buttonHeight);
 
+        LastCardSize = cardSize;
         ImGui.SetCursorPos(new Vector2(MathF.Max(margin, (ImGui.GetContentRegionMax().X - cardSize.X) / 2.0f), margin));
 
         ImRaii.IEndObject card;

@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
@@ -38,6 +39,7 @@ public class MapWindow : Window
     private readonly MapToolbar mapToolbar = new();
     private readonly MapCoordinateBar mapCoordinateBar = new();
     private readonly MapContextMenu mapContextMenu = new();
+    private readonly MapLocationCard mapLocationCard = new();
     private readonly DeferredSaveGate boundsSaveGate = new();
     private readonly ChromeFade toolbarFade = new();
 
@@ -144,6 +146,7 @@ public class MapWindow : Window
             // Reset Draw Position for Overlay Extras
             ImGui.SetCursorPos(Vector2.Zero);
             DrawToolbar();
+            DrawLocationCard();
             DrawCoordinateBar();
         }
 
@@ -235,6 +238,31 @@ public class MapWindow : Window
         }
     }
 
+    private void DrawLocationCard()
+    {
+        if (!System.SystemConfig.HideWindowFrame || !System.SystemConfig.ShowLocationCard) return;
+
+        var margin = UiScale.FontPx(CardTheme.Margin);
+        var width = ImGui.GetContentRegionMax().X;
+        var minimumWidth = UiScale.FontPx(80.0f);
+
+        // 卡片工具列在頂部置中：左邊放得下就並排，放不下就排到工具列下方；經典工具列是整寬帶，一律排在它下方。
+        Vector2 position;
+        float maxWidth;
+        if (System.SystemConfig.ChromeStyle is ChromeStyle.Card) {
+            var toolbar = mapToolbar.LastCardSize;
+            var besideWidth = (width - toolbar.X) / 2.0f - margin * 2.0f;
+            (position, maxWidth) = besideWidth >= minimumWidth
+                ? (new Vector2(margin, margin), besideWidth)
+                : (new Vector2(margin, margin * 2.0f + toolbar.Y), width * 0.45f);
+        }
+        else {
+            (position, maxWidth) = (new Vector2(margin, UiScale.FontPx(33.0f) + margin), width * 0.45f);
+        }
+
+        mapLocationCard.Draw(position, MathF.Max(maxWidth, minimumWidth));
+    }
+
     private bool ShouldShowToolbar()
     {
         if (isDragStarted) return false;
@@ -267,6 +295,10 @@ public class MapWindow : Window
 
         if (!locationChanged) return;
         var subLocationString = string.Empty;
+        var regionName = string.Empty;
+        var mapName = string.Empty;
+        var areaName = string.Empty;
+        var subAreaName = string.Empty;
 
         // 台服的 Map 表不保證涵蓋所有區域（PvP／新內容尤其），GetRow 對缺列會擲例外。
         // 查不到就不加標題文字，並印一行 Information 級診斷。
@@ -283,10 +315,11 @@ public class MapWindow : Window
             if (System.SystemConfig.ShowRegionLabel) {
                 var mapRegionName = mapData.Value.PlaceNameRegion.ValueNullable?.Name.ExtractText() ?? string.Empty;
                 if (mapRegionName != string.Empty) subLocationString += $" - {mapRegionName}";
+                regionName = mapRegionName;
             }
 
             if (System.SystemConfig.ShowMapLabel) {
-                var mapName = mapData.Value.PlaceName.ValueNullable?.Name.ExtractText() ?? string.Empty;
+                mapName = mapData.Value.PlaceName.ValueNullable?.Name.ExtractText() ?? string.Empty;
                 if (mapName != string.Empty) subLocationString += $" - {mapName}";
             }
         }
@@ -295,16 +328,23 @@ public class MapWindow : Window
         if (agentMap->SelectedMapId == agentMap->CurrentMapId) {
             if (territoryInfo->AreaPlaceNameId is not 0 && System.SystemConfig.ShowAreaLabel) {
                 var areaLabel = Service.DataManager.GetExcelSheet<PlaceName>().GetRowOrDefault(territoryInfo->AreaPlaceNameId);
-                if (areaLabel is not null) subLocationString += $" - {areaLabel.Value.Name}";
+                if (areaLabel is not null) {
+                    subLocationString += $" - {areaLabel.Value.Name}";
+                    areaName = areaLabel.Value.Name.ExtractText();
+                }
             }
 
             if (territoryInfo->SubAreaPlaceNameId is not 0 && System.SystemConfig.ShowSubAreaLabel) {
                 var subAreaLabel = Service.DataManager.GetExcelSheet<PlaceName>().GetRowOrDefault(territoryInfo->SubAreaPlaceNameId);
-                if (subAreaLabel is not null) subLocationString += $" - {subAreaLabel.Value.Name}";
+                if (subAreaLabel is not null) {
+                    subLocationString += $" - {subAreaLabel.Value.Name}";
+                    subAreaName = subAreaLabel.Value.Name.ExtractText();
+                }
             }
         }
 
         WindowName = $"Mappy 地圖{subLocationString}###MappyMapWindow";
+        mapLocationCard.SetLocation([regionName, mapName, areaName, subAreaName]);
 
         lastMapId = agentMap->SelectedMapId;
         lastAreaPlaceNameId = territoryInfo->AreaPlaceNameId;

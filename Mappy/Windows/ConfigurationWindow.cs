@@ -280,6 +280,11 @@ public class StyleOptionsTab : ITabItem
             configChanged |= ImGui.Checkbox("顯示地圖文字", ref System.SystemConfig.ShowMapLabel);
             configChanged |= ImGui.Checkbox("顯示區域文字", ref System.SystemConfig.ShowAreaLabel);
             configChanged |= ImGui.Checkbox("顯示子區域文字", ref System.SystemConfig.ShowSubAreaLabel);
+
+            ImGuiHelpers.ScaledDummy(5.0f);
+            configChanged |= ImGuiTweaks.Checkbox("隱藏邊框時在左上角顯示地點卡", ref System.SystemConfig.ShowLocationCard,
+                "「隱藏視窗邊框」開著時沒有標題列，地點完全看不到；這張小卡補上（顯示哪幾層照上面四個勾選）。\n" +
+                "有邊框時標題列已經寫了，不畫。");
         }
 
         ImGuiTweaks.Header("視窗位置");

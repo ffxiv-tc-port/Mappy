@@ -110,6 +110,9 @@ public class SystemConfig : CharacterConfiguration
     public bool ShowMapLabel = true;
     public bool ShowAreaLabel = true;
     public bool ShowSubAreaLabel = true;
+
+    // 隱藏視窗邊框時（沒有標題列）在地圖左上角畫地點卡；有框時標題列已經寫了，不畫。
+    public bool ShowLocationCard = true;
     public bool NoFocusOnAppear = false;
     public float LargeAreaTextScale = 1.5f;
     public float SmallAreaTextScale = 1.0f;
