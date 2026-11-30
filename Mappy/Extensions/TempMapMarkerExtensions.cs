@@ -30,6 +30,7 @@ public static class TempMapMarkerExtensions
         markerInfo.IconId = marker.MapMarker.IconId;
         markerInfo.Radius = marker.MapMarker.Scale;
         markerInfo.PrimaryText = PrimaryTooltip;
+        markerInfo.HoverOrder = HoverCardOrder.Quest;
 
         current = marker;
         DrawHelpers.DrawMapMarker(markerInfo);

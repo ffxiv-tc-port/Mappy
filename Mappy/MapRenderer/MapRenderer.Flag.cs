@@ -17,6 +17,7 @@ public partial class MapRenderer
                 DrawPosition,
                 Scale);
             markerInfo.IconId = flagMarker.MapMarker.IconId;
+            markerInfo.HoverOrder = HoverCardOrder.Flag;
             DrawHelpers.DrawMapMarker(markerInfo);
         }
     }

@@ -151,6 +151,9 @@ public class MapWindow : Window
 
         // Process Inputs
         ProcessInputs();
+
+        // 在淡化樣式還推著時畫，懸停卡照舊跟著地圖淡化（TooltipFollowsMapFade）。
+        HoverCard.Draw();
     }
 
     private void DrawMapElements()

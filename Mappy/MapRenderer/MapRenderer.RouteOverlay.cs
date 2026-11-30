@@ -11,7 +11,7 @@ namespace Mappy.MapRenderer;
 /// <summary>
 /// 路線疊加層：線畫在地圖標記底下（DrawRouteOverlayLines），點畫在角色圖示底下（DrawRouteOverlayPoints）。
 /// 契約：兩段在同一幀、依序呼叫；線那一段負責準備這一幀的投影、快照與螢幕座標，點那一段沿用。
-/// 每幀零配置：所有緩衝區都是重用的，文字一律走 ImU8String。
+/// 每幀零配置：所有緩衝區都是重用的；只有滑鼠停在路線上那幾幀會組提示字串。
 /// </summary>
 public unsafe partial class MapRenderer
 {
@@ -342,51 +342,30 @@ public unsafe partial class MapRenderer
         routeHoverPoint = pointIndex;
     }
 
+    // 字串只在滑鼠停在路線上時組；顏色塊用這一筆的實際顏色，卡片上分得出是哪一條。
     private void DrawRouteOverlayTooltip()
     {
-        if (routeHoverKind is RouteHoverKind.None) return;
-
-        var textScale = DrawHelpers.GetTooltipTextScale();
-        var secondaryColor = System.SystemConfig.TooltipSecondaryTextColor;
-
-        ImGui.PushStyleVar(ImGuiStyleVar.Alpha, DrawHelpers.GetTooltipAlpha());
-        ImGui.BeginTooltip();
-        try {
-            ImGui.SetWindowFontScale(textScale);
-
-            switch (routeHoverKind) {
-                case RouteHoverKind.VnavPath:
-                    ImGui.TextUnformatted("vnavmesh 目前路徑（不知道是哪個插件送的）");
-                    ImGui.TextColored(secondaryColor, $"剩 {System.RouteOverlayController.VnavRemainingCount} 點");
-                    break;
-
-                case RouteHoverKind.EntryLine: {
-                    var entry = routeItems[routeHoverItem].Entry;
-                    ImGui.TextUnformatted($"{entry.Source} 的路線（{entry.Points.Length} 點）");
-                    ImGui.TextColored(secondaryColor, GetStateText(entry.State));
-                    break;
-                }
-
-                case RouteHoverKind.EntryPoint: {
-                    var entry = routeItems[routeHoverItem].Entry;
-                    if (entry.Labels is { } labels && labels[routeHoverPoint].Length > 0) {
-                        ImGui.TextUnformatted(labels[routeHoverPoint]);
-                    }
-                    else {
-                        ImGui.TextUnformatted($"第 {routeHoverPoint + 1} 點");
-                    }
-
-                    ImGui.TextColored(secondaryColor, $"來源：{entry.Source}（{GetStateText(entry.State)}）");
-                    break;
-                }
+        switch (routeHoverKind) {
+            case RouteHoverKind.VnavPath: {
+                GetVnavColors(out var color, out _);
+                HoverCard.AddSwatch(color, "vnavmesh 目前路徑（不知道是哪個插件送的）", $"剩 {System.RouteOverlayController.VnavRemainingCount} 點", HoverCardOrder.Route);
+                break;
             }
 
-            // 工具提示視窗是整個 ImGui context 共用的，字體倍率留著會污染別的插件。
-            ImGui.SetWindowFontScale(1.0f);
-        }
-        finally {
-            ImGui.EndTooltip();
-            ImGui.PopStyleVar();
+            case RouteHoverKind.EntryLine: {
+                var entry = routeItems[routeHoverItem].Entry;
+                GetEntryStyle(entry, out var color, out _, out _);
+                HoverCard.AddSwatch(color, $"{entry.Source} 的路線（{entry.Points.Length} 點）", GetStateText(entry.State), HoverCardOrder.Route);
+                break;
+            }
+
+            case RouteHoverKind.EntryPoint: {
+                var entry = routeItems[routeHoverItem].Entry;
+                GetEntryStyle(entry, out var color, out _, out _);
+                var label = entry.Labels is { } labels && labels[routeHoverPoint].Length > 0 ? labels[routeHoverPoint] : $"第 {routeHoverPoint + 1} 點";
+                HoverCard.AddSwatch(color, label, $"來源：{entry.Source}（{GetStateText(entry.State)}）", HoverCardOrder.Route);
+                break;
+            }
         }
     }
 

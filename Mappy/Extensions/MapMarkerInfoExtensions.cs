@@ -49,6 +49,12 @@ public static class MapMarkerInfoExtensions
         markerInfo.PrimaryText = PrimaryTooltip;
         markerInfo.OnLeftClicked = LeftClicked;
         markerInfo.SecondaryText = SecondaryTooltip;
+        markerInfo.HoverOrder = marker.DataType switch
+        {
+            3 or 4 => HoverCardOrder.Teleport,
+            1 or 2 => HoverCardOrder.Link,
+            _ => HoverCardOrder.Other,
+        };
 
         if (marker.MapMarker.IconId is 0 && marker.MapMarker.Index is not 0) {
             TryDrawText(marker, markerInfo, subtext);

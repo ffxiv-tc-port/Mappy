@@ -34,6 +34,7 @@ public static class MapMarkerDataExtensions
         markerInfo.ObjectiveId = marker.ObjectiveId;
         markerInfo.MarkerType = (MarkerType)marker.MarkerType;
         markerInfo.DataId = marker.DataId;
+        markerInfo.HoverOrder = HoverCardOrder.Quest;
 
         current = marker;
         DrawHelpers.DrawMapMarker(markerInfo);

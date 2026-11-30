@@ -30,6 +30,7 @@ public class MarkerInfo
     public Action? OnRightClicked { get; set; }
     public Action? OnLeftClicked { get; set; }
     public bool IsDynamicMarker { get; set; }
+    public int HoverOrder { get; set; } = HoverCardOrder.Other;
 
     /// <summary>
     /// 還原成「剛 new 出來、只填了三個 required」的狀態，給每幀重用同一個實例的繪製路徑用。
@@ -52,6 +53,7 @@ public class MarkerInfo
         OnRightClicked = null;
         OnLeftClicked = null;
         IsDynamicMarker = false;
+        HoverOrder = HoverCardOrder.Other;
     }
 }
 
@@ -253,32 +255,17 @@ public static class DrawHelpers
             }
         }
 
-        if (isActivatedViaRadius || ImGui.IsItemHovered()) {
-            if (markerInfo.PrimaryText?.Invoke() is { Length: > 0 } primaryText) {
-                var textScale = GetTooltipTextScale();
+        if (!isActivatedViaRadius && !ImGui.IsItemHovered()) return;
 
-                using var tooltipAlpha = ImRaii.PushStyle(ImGuiStyleVar.Alpha, GetTooltipAlpha());
-                using var tooltip = ImRaii.Tooltip();
+        // 委派讀的是每幀共用的 MarkerInfo 與各路徑的靜態 current，只在這次呼叫內有效 ⇒ 當場取字串交給懸停卡。
+        if (markerInfo.PrimaryText?.Invoke() is not { Length: > 0 } primaryText) return;
 
-                ImGui.SetWindowFontScale(textScale);
-
-                ImGui.Image(Service.TextureProvider.GetFromGameIcon(markerInfo.IconId).GetWrapOrEmpty().Handle, ImGuiHelpers.ScaledVector2(32.0f, 32.0f) * textScale);
-
-                ImGui.SameLine();
-                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 7.5f * ImGuiHelpers.GlobalScale * textScale);
-                var cursorPosition = ImGui.GetCursorPos();
-                ImGui.Text(primaryText);
-
-                if (markerInfo.SecondaryText?.Invoke() is { Length: > 0 } secondaryText) {
-                    ImGui.SameLine();
-                    ImGui.SetCursorPos(cursorPosition);
-                    ImGuiTweaks.TextColoredUnformatted(System.SystemConfig.TooltipSecondaryTextColor, $"\n{secondaryText}");
-                }
-
-                // 工具提示視窗是整個 ImGui context 共用的，字體倍率留著會污染別的外掛。
-                ImGui.SetWindowFontScale(1.0f);
-            }
+        var secondaryText = markerInfo.SecondaryText?.Invoke();
+        if (string.IsNullOrEmpty(secondaryText) && System.TooltipCache.GetValue(markerInfo.IconId) is { Length: > 0 } symbolName && symbolName != primaryText) {
+            secondaryText = symbolName;
         }
+
+        HoverCard.Add(markerInfo.IconId, primaryText, secondaryText, markerInfo.HoverOrder);
     }
 
     /// <summary>
