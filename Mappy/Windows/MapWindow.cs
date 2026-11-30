@@ -1,4 +1,5 @@
-﻿using System.Drawing;
+﻿using System.Diagnostics;
+using System.Drawing;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Keys;
@@ -38,6 +39,7 @@ public class MapWindow : Window
     private readonly MapCoordinateBar mapCoordinateBar = new();
     private readonly MapContextMenu mapContextMenu = new();
     private readonly DeferredSaveGate boundsSaveGate = new();
+    private readonly ChromeFade toolbarFade = new();
 
     public MapWindow() : base("###MappyMapWindow", new Vector2(400.0f, 250.0f))
     {
@@ -168,6 +170,11 @@ public class MapWindow : Window
 
     private void DrawToolbar()
     {
+        if (System.SystemConfig.ChromeStyle is ChromeStyle.Card) {
+            DrawCardToolbar();
+            return;
+        }
+
         if (!ShouldShowToolbar()) return;
 
         using (ImRaii.Group()) {
@@ -179,12 +186,48 @@ public class MapWindow : Window
         }
     }
 
+    // 卡片樣式：滑鼠離開地圖（且沒有開著工具列選單）一秒後淡出；完全透明時整個不畫，不擋住底下的地圖與別的插件。
+    private void DrawCardToolbar()
+    {
+        var alpha = GetCardToolbarAlpha();
+        if (alpha <= 0.0f) return;
+
+        var fading = alpha < 1.0f;
+        using var fadeStyle = ImRaii.PushStyle(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * alpha, fading);
+
+        using (ImRaii.Group()) {
+            mapToolbar.DrawCard();
+        }
+
+        if (ImGui.IsItemHovered()) {
+            HoveredFlags |= HoverFlags.Toolbar;
+        }
+    }
+
+    private float GetCardToolbarAlpha()
+    {
+        var now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+        var active = HoveredFlags.Any() || mapToolbar.IsPopupOpen;
+        var alpha = toolbarFade.Update(now, active);
+
+        if (isDragStarted) return 0.0f;
+        if (System.SystemConfig.AlwaysShowToolbar) return 1.0f;
+        if (System.SystemConfig.ShowToolbarOnHover) return alpha;
+
+        return 0.0f;
+    }
+
     private void DrawCoordinateBar()
     {
         if (!System.SystemConfig.ShowCoordinateBar) return;
 
         using (ImRaii.Group()) {
-            mapCoordinateBar.Draw(HoveredFlags.HasFlag(HoverFlags.MapTexture), MapDrawOffset);
+            if (System.SystemConfig.ChromeStyle is ChromeStyle.Card) {
+                mapCoordinateBar.DrawCard(HoveredFlags.HasFlag(HoverFlags.MapTexture), MapDrawOffset);
+            }
+            else {
+                mapCoordinateBar.Draw(HoveredFlags.HasFlag(HoverFlags.MapTexture), MapDrawOffset);
+            }
         }
 
         if (ImGui.IsItemHovered()) {

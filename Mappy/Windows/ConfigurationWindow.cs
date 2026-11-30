@@ -44,6 +44,7 @@ public class MapFunctionsTab : ITabItem
 {
     // 與 Enum.GetValues(typeof(CenterTarget)) 同序；描述仍每幀走 GetDescription（翻譯可在執行期切換）。
     private static readonly CenterTarget[] CenterTargets = Enum.GetValues<CenterTarget>();
+    private static readonly ChromeStyle[] ChromeStyles = Enum.GetValues<ChromeStyle>();
 
     public string Name => "地圖功能";
 
@@ -146,11 +147,14 @@ public class MapFunctionsTab : ITabItem
 
         ImGuiTweaks.Header("工具列");
         using (ImRaii.PushIndent()) {
+            configChanged |= DrawChromeStyleRadio();
+
+            ImGuiHelpers.ScaledDummy(5.0f);
             configChanged |= ImGui.Checkbox("永遠顯示", ref System.SystemConfig.AlwaysShowToolbar);
             configChanged |= ImGui.Checkbox("滑鼠指向時顯示", ref System.SystemConfig.ShowToolbarOnHover);
 
             ImGuiHelpers.ScaledDummy(5.0f);
-            configChanged |= ImGui.DragFloat("不透明度##toolbar", ref System.SystemConfig.ToolbarFade, 0.01f, 0.0f, 1.0f);
+            configChanged |= ClassicOnlyDragFloat("不透明度##toolbar", ref System.SystemConfig.ToolbarFade);
         }
 
         ImGuiTweaks.Header("座標");
@@ -161,12 +165,52 @@ public class MapFunctionsTab : ITabItem
             configChanged |= ImGuiTweaks.ColorEditWithDefault("文字顏色", ref System.SystemConfig.CoordinateTextColor, KnownColor.White.Vector());
 
             ImGuiHelpers.ScaledDummy(5.0f);
-            configChanged |= ImGui.DragFloat("不透明度##coordinatebar", ref System.SystemConfig.CoordinateBarFade, 0.01f, 0.0f, 1.0f);
+            configChanged |= ClassicOnlyDragFloat("不透明度##coordinatebar", ref System.SystemConfig.CoordinateBarFade);
         }
 
         if (configChanged) {
             SystemConfig.Save();
         }
+    }
+
+    private static bool DrawChromeStyleRadio()
+    {
+        var changed = false;
+
+        foreach (var style in ChromeStyles) {
+            if (style != ChromeStyles[0]) ImGui.SameLine();
+
+            if (ImGui.RadioButton($"{style.GetDescription()}##chromeStyle", System.SystemConfig.ChromeStyle == style)) {
+                System.SystemConfig.ChromeStyle = style;
+                changed = true;
+            }
+        }
+
+        ImGui.SameLine();
+        ImGui.TextUnformatted("樣式（工具列與座標）");
+        if (ImGui.IsItemHovered()) {
+            ImGui.SetTooltip("卡片：頂部置中的圓角工具列，滑鼠離開地圖一秒後淡出；座標改成底部小卡，點角色座標可以複製。\n" +
+                             "經典：原本的整寬工具列帶與座標帶。");
+        }
+
+        return changed;
+    }
+
+    // 卡片樣式的底色固定，這兩個不透明度只管經典樣式；停用時說明在 EndDisabled 之後畫，保持全亮。
+    private static bool ClassicOnlyDragFloat(string label, ref float value)
+    {
+        var card = System.SystemConfig.ChromeStyle is ChromeStyle.Card;
+        bool changed;
+
+        using (ImRaii.Disabled(card)) {
+            changed = ImGui.DragFloat(label, ref value, 0.01f, 0.0f, 1.0f);
+        }
+
+        if (card && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) {
+            ImGui.SetTooltip("只影響經典樣式；卡片樣式的底色是固定的。");
+        }
+
+        return changed;
     }
 
     private void DrawCenterModeRadio()

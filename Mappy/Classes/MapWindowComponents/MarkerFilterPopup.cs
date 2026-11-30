@@ -26,6 +26,7 @@ public sealed class MarkerFilterPopup
 
     public bool IsOpen { get; private set; }
 
+    /// <summary>只畫按鈕與藍點；彈出窗另外呼叫 <see cref="DrawPopup"/>（要在同一個 ID 範圍、按鈕用的樣式之外）。</summary>
     /// <param name="drawButton">畫按鈕的方法（經典／卡片樣式各自的畫法）；回傳 true＝按下。</param>
     public void DrawButton(Func<FontAwesomeIcon, string, string, bool> drawButton)
     {
@@ -45,8 +46,6 @@ public sealed class MarkerFilterPopup
             var radius = UiScale.FontPx(3.0f);
             ImGui.GetWindowDrawList().AddCircleFilled(new Vector2(max.X - radius * 1.8f, min.Y + radius * 1.8f), radius, ImGui.GetColorU32(CardTheme.Accent));
         }
-
-        DrawPopup();
     }
 
     private void UpdateFilteredState()
@@ -64,7 +63,7 @@ public sealed class MarkerFilterPopup
         anyFiltered = filtered;
     }
 
-    private void DrawPopup()
+    public void DrawPopup()
     {
         using var popup = ImRaii.Popup(PopupId);
         IsOpen = popup.Success;

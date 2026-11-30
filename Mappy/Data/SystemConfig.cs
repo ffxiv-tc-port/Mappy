@@ -39,6 +39,15 @@ public enum FadeMode
     WhenUnFocused = 1 << 4,
 }
 
+public enum ChromeStyle
+{
+    [Description("經典")]
+    Classic = 0,
+
+    [Description("卡片")]
+    Card = 1,
+}
+
 public class SystemConfig : CharacterConfiguration
 {
     public bool UseLinearZoom = false;
@@ -85,6 +94,9 @@ public class SystemConfig : CharacterConfiguration
     public bool LockCenterOnMap = false;
     public bool ShowCoordinateBar = true;
     public float ToolbarFade = 0.33f;
+
+    // 工具列與座標列的外觀。缺鍵的舊設定檔也會拿到這個初始值（＝改成卡片）；列舉以數字存，舊檔不會因此解析失敗。
+    public ChromeStyle ChromeStyle = ChromeStyle.Card;
     public float CoordinateBarFade = 0.66f;
     public Vector4 CoordinateTextColor = KnownColor.White.Vector();
     public bool ZoomLocked = false;
