@@ -114,7 +114,7 @@ public class FateListWindow : Window
     private static unsafe void DrawFateInfo(FateContext* fate)
     {
         using (ImRaii.Child($"image_child_{fate->FateId}", UiScale.FontPx(ElementHeight, ElementHeight), false, ImGuiWindowFlags.NoInputs)) {
-            ImGui.Image(Service.TextureProvider.GetFromGameIcon(fate->IconId).GetWrapOrEmpty().Handle, UiScale.FontPx(ElementHeight, ElementHeight));
+            GameIconTexture.Image(fate->IconId, "危命任務清單", UiScale.FontPx(ElementHeight, ElementHeight));
         }
 
         ImGui.SameLine();

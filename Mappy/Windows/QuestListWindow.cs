@@ -75,7 +75,7 @@ public unsafe class UnacceptedQuestsTabItem : ITabItem
                     }
 
                     ImGui.SetCursorScreenPos(cursorStart);
-                    ImGui.Image(Service.TextureProvider.GetFromGameIcon(marker.IconId).GetWrapOrEmpty().Handle, UiScale.FontPx(ElementHeight, ElementHeight));
+                    GameIconTexture.Image(marker.IconId, "任務清單", UiScale.FontPx(ElementHeight, ElementHeight));
 
                     ImGui.SameLine();
                     var text = $"等級 {questData.ClassJobLevel.First()} {quest.Label}";
@@ -128,7 +128,7 @@ public unsafe class AcceptedQuestsTabItem : ITabItem
                     };
 
                     ImGui.SetCursorScreenPos(cursorStart);
-                    ImGui.Image(Service.TextureProvider.GetFromGameIcon(iconId).GetWrapOrEmpty().Handle, UiScale.FontPx(ElementHeight, ElementHeight));
+                    GameIconTexture.Image(iconId, "任務清單", UiScale.FontPx(ElementHeight, ElementHeight));
 
                     ImGui.SameLine();
                     var text = $"等級 {questData.ClassJobLevel.First()} {quest.Label}";

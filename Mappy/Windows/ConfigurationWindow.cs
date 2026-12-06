@@ -666,14 +666,16 @@ public class IconConfigurationTab : ITabItem
                     if (iconId is 0) continue;
                     if (DrawHelpers.IsDisallowedIcon(iconId)) continue;
 
-                    var texture = Service.TextureProvider.GetFromGameIcon(iconId).GetWrapOrEmpty();
+                    var texture = GameIconTexture.GetWrapOrQuestionMark(iconId, "圖示設定");
                     var cursorStart = ImGui.GetCursorScreenPos();
                     if (ImGui.Selectable($"##iconSelect{iconId}", currentSetting == settings, ImGuiSelectableFlags.None, UiScale.FontPx(32.0f, 32.0f))) {
                         currentSetting = currentSetting == settings ? null : settings;
                     }
 
-                    ImGui.SetCursorScreenPos(cursorStart);
-                    ImGui.Image(texture.Handle, UiScale.FontPx(texture.Size.X / 2.0f, texture.Size.Y / 2.0f));
+                    if (texture is not null) {
+                        ImGui.SetCursorScreenPos(cursorStart);
+                        ImGui.Image(texture.Handle, UiScale.FontPx(texture.Size.X / 2.0f, texture.Size.Y / 2.0f));
+                    }
                 }
             }
         }
@@ -691,7 +693,7 @@ public class IconConfigurationTab : ITabItem
                 else {
                     // Draw background texture
                     var settingsChanged = false;
-                    var texture = Service.TextureProvider.GetFromGameIcon(currentSetting.IconId).GetWrapOrEmpty();
+                    var texture = GameIconTexture.GetWrapOrQuestionMark(currentSetting.IconId, "圖示設定");
                     var smallestAxis = MathF.Min(ImGui.GetContentRegionAvail().X, ImGui.GetContentRegionAvail().Y);
 
                     if (ImGui.GetContentRegionAvail().X > ImGui.GetContentRegionAvail().Y) {
@@ -699,7 +701,10 @@ public class IconConfigurationTab : ITabItem
                         ImGui.SetCursorPosX(remainingSpace / 2.0f);
                     }
 
-                    ImGui.Image(texture.Handle, new Vector2(smallestAxis, smallestAxis), Vector2.Zero, Vector2.One, new Vector4(1.0f, 1.0f, 1.0f, 0.20f));
+                    if (texture is not null) {
+                        ImGui.Image(texture.Handle, new Vector2(smallestAxis, smallestAxis), Vector2.Zero, Vector2.One, new Vector4(1.0f, 1.0f, 1.0f, 0.20f));
+                    }
+
                     ImGui.SetCursorPos(Vector2.Zero);
 
                     // Draw settings

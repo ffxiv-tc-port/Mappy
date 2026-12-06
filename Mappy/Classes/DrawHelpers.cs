@@ -109,6 +109,11 @@ public static class DrawHelpers
             _ => markerInfo.IconId,
         };
 
+        // 不存在的編號不可以存進 IconConfig：存進去之後設定頁的圖示清單永遠會碰到它。
+        if (!GameIconTexture.Exists(markerInfo.IconId, "地圖標記")) {
+            markerInfo.IconId = QuestionMarkIcon;
+        }
+
         if (DebugMode) {
             SetDebugTooltip(markerInfo);
         }
@@ -161,7 +166,12 @@ public static class DrawHelpers
 
     private static void DrawIcon(MarkerInfo markerInfo)
     {
-        var texture = Service.TextureProvider.GetFromGameIcon(markerInfo.IconId).GetWrapOrEmpty();
+        if (GameIconTexture.GetWrapOrQuestionMark(markerInfo.IconId, "地圖標記") is not { } texture) {
+            // 後面的點擊與懸停判斷看「上一個項目」，沒圖可畫也要留一個項目，免得判到別的東西上。
+            ImGui.Dummy(Vector2.Zero);
+            return;
+        }
+
         var scale = System.SystemConfig.ScaleWithZoom ? markerInfo.Scale : 1.0f;
 
         var iconScale = System.SystemConfig.IconScale;

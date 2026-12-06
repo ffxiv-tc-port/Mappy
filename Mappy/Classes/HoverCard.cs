@@ -78,7 +78,7 @@ public static class HoverCard
     private static void DrawRowIcon(in HoverCardRow row, Vector2 size)
     {
         if (row.IconId is not 0) {
-            ImGui.Image(Service.TextureProvider.GetFromGameIcon(row.IconId).GetWrapOrEmpty().Handle, size);
+            GameIconTexture.Image(row.IconId, "懸停卡", size);
             return;
         }
 

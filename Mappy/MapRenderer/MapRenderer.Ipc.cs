@@ -52,7 +52,9 @@ public unsafe partial class MapRenderer
         if (position.X < 0.0f || position.X > 2048.0f * Scale) return;
         if (position.Y < 0.0f || position.Y > 2048.0f * Scale) return;
 
-        var texture = Service.TextureProvider.GetFromGameIcon(marker.IconId).GetWrapOrEmpty();
+        var iconId = GameIconTexture.Exists(marker.IconId, "插件標記", marker.Source) ? marker.IconId : DrawHelpers.QuestionMarkIcon;
+        if (GameIconTexture.GetWrapOrQuestionMark(iconId, "插件標記") is not { } texture) return;
+
         var iconScale = (System.SystemConfig.ScaleWithZoom ? Scale : 1.0f) * System.SystemConfig.IconScale;
         var iconSize = texture.Size * iconScale;
 
@@ -65,10 +67,10 @@ public unsafe partial class MapRenderer
 
         // 沒有提示文字時至少要讓使用者看得出這個標記是誰放的。
         if (marker.Tooltip.Length is 0) {
-            HoverCard.Add(marker.IconId, IpcSourceNames.Display(marker.Source), null, HoverCardOrder.Plugin);
+            HoverCard.Add(iconId, IpcSourceNames.Display(marker.Source), null, HoverCardOrder.Plugin);
         }
         else {
-            HoverCard.Add(marker.IconId, marker.Tooltip, $"來源：{IpcSourceNames.Display(marker.Source)}", HoverCardOrder.Plugin);
+            HoverCard.Add(iconId, marker.Tooltip, $"來源：{IpcSourceNames.Display(marker.Source)}", HoverCardOrder.Plugin);
         }
     }
 }
