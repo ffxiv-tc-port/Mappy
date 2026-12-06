@@ -1,4 +1,6 @@
-﻿using Dalamud.Interface.GameFonts;
+﻿using System;
+using System.Linq;
+using Dalamud.Interface.GameFonts;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
@@ -92,7 +94,16 @@ public sealed class MappyPlugin : IDalamudPlugin
         Service.Framework.Update -= OnFrameworkUpdate;
 
         System.MapWindow.OnClose();
-        System.WindowManager.Dispose();
+
+        try {
+            CloseTransientWindows();
+            System.WindowManager.Dispose();
+        }
+        catch (Exception exception) {
+            // 視窗收尾失敗不可以擋住後面的 IPC 退註冊與 hook 釋放。
+            Service.Log.Error(exception, "[Mappy] 卸載時關閉視窗失敗，其餘清理照常進行。");
+        }
+
         System.VnavmeshIpc.Dispose();
         System.RouteOverlayController.Dispose();
         System.MarkerIpcController.Dispose();
@@ -102,5 +113,16 @@ public sealed class MappyPlugin : IDalamudPlugin
         System.MapRenderer.Dispose();
 
         Service.PluginInterface.UiBuilder.OpenMainUi -= OpenMapWindow;
+    }
+
+    // KamiLib WindowManager.Dispose 直接列舉 WindowSystem 的清單呼叫 OnClose，而清單類視窗的 OnClose 會把自己移出清單
+    // ＝列舉中改集合而擲例外。先用複本關掉常駐視窗以外的視窗，留給它列舉的只剩 OnClose 不改清單的那兩個。
+    private static void CloseTransientWindows()
+    {
+        foreach (var window in System.WindowManager.GetWindows<KamiLib.Window.Window>().ToArray()) {
+            if (ReferenceEquals(window, System.MapWindow) || ReferenceEquals(window, System.ConfigWindow)) continue;
+
+            window.OnClose();
+        }
     }
 }
