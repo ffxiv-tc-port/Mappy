@@ -124,5 +124,6 @@ public partial class MapRenderer
         return csEventObject->EventHandler->Info.EventId.ContentId == EventHandlerContent.AetherCurrent;
     }
 
-    private bool IsBoss(IGameObject chara) => Service.DataManager.GetExcelSheet<BNpcBase>().GetRow(chara.BaseId).Rank is 2 or 6;
+    // 缺列當非頭目：GetRow 缺列擲例外，這裡每幀對附近每個 BattleNpc 都會走。
+    private bool IsBoss(IGameObject chara) => Service.DataManager.GetExcelSheet<BNpcBase>().GetRowOrDefault(chara.BaseId)?.Rank is 2 or 6;
 }

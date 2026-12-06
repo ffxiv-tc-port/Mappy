@@ -208,7 +208,7 @@ public static class MapMarkerInfoExtensions
         if (marker.DataKey is 0) return string.Empty;
         if (DrawHelpers.IsDisallowedIcon(marker.MapMarker.IconId)) return string.Empty;
 
-        var map = Service.DataManager.GetExcelSheet<Map>().GetRow(marker.DataKey);
+        if (Service.DataManager.GetExcelSheet<Map>().GetRowOrDefault(marker.DataKey) is not { } map) return string.Empty;
         var mapPlaceName = map.PlaceName.ValueNullable?.Name.ExtractText() ?? string.Empty;
 
         return $"開啟地圖：{mapPlaceName}";
@@ -226,7 +226,7 @@ public static class MapMarkerInfoExtensions
         var aetheryteTeleportCost = GetAetheryteTeleportGilCost(marker.DataKey);
         if (aetheryteTeleportCost is null) return "尚未交感此乙太之光";
 
-        var aetheryte = Service.DataManager.GetExcelSheet<Aetheryte>().GetRow(marker.DataKey);
+        if (Service.DataManager.GetExcelSheet<Aetheryte>().GetRowOrDefault(marker.DataKey) is not { } aetheryte) return string.Empty;
         var aetherytePlaceName = aetheryte.PlaceName.ValueNullable?.Name.ExtractText() ?? string.Empty;
         var aetheryteCost = GetAetheryteTeleportCost(marker.DataKey);
 
@@ -260,7 +260,7 @@ public static class MapMarkerInfoExtensions
 
         return marker.DataType switch
         {
-            4 => Service.DataManager.GetExcelSheet<PlaceName>().GetRow(marker.DataKey).Name.ExtractText(),
+            4 => Service.DataManager.GetExcelSheet<PlaceName>().GetRowOrDefault(marker.DataKey)?.Name.ExtractText() ?? string.Empty,
             _ => System.TooltipCache.GetValue(marker.MapMarker.IconId) ?? string.Empty,
         };
     }
