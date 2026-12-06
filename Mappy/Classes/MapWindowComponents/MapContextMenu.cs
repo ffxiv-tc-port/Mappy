@@ -1,6 +1,7 @@
 ﻿using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
+using Mappy.Classes;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Utility;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
@@ -41,13 +42,13 @@ public unsafe class MapContextMenu
         }
 
         if (System.SystemConfig.EnableTravelToHere) {
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
 
             DrawTravelToHere(mapDrawOffset);
             DrawStopTravel();
         }
 
-        ImGuiHelpers.ScaledDummy(5.0f);
+        UiScale.Dummy(5.0f);
 
         if (ImGui.MenuItem("以玩家為中心", false, Service.ObjectTable.LocalPlayer is not null) && Service.ObjectTable.LocalPlayer is not null) {
             System.IntegrationsController.OpenOccupiedMap();
@@ -59,13 +60,13 @@ public unsafe class MapContextMenu
             System.MapRenderer.DrawOffset = Vector2.Zero;
         }
 
-        ImGuiHelpers.ScaledDummy(5.0f);
+        UiScale.Dummy(5.0f);
 
         if (ImGui.MenuItem("鎖定縮放", "", ref System.SystemConfig.ZoomLocked)) {
             SystemConfig.Save();
         }
 
-        ImGuiHelpers.ScaledDummy(5.0f);
+        UiScale.Dummy(5.0f);
 
         if (ImGui.MenuItem("開啟任務清單", false, System.WindowManager.GetWindow<QuestListWindow>() is null)) {
             System.WindowManager.AddWindow(new QuestListWindow(), WindowFlags.OpenImmediately | WindowFlags.RequireLoggedIn);

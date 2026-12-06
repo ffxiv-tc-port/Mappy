@@ -22,9 +22,17 @@ public class QuestListWindow : Window
         new UnacceptedQuestsTabItem(),
     ]);
 
-    public QuestListWindow() : base("Mappy－任務清單", new Vector2(300.0f, 500.0f))
+    private static readonly Vector2 DesignMinSize = new(300.0f, 500.0f);
+
+    public QuestListWindow() : base("Mappy－任務清單", DesignMinSize)
     {
         AdditionalInfoTooltip = "顯示目前所在地區的任務";
+    }
+
+    public override void PreDraw()
+    {
+        base.PreDraw();
+        SizeConstraints = UiScale.MinWindowSize(DesignMinSize);
     }
 
     protected override void DrawContents()
@@ -58,7 +66,7 @@ public unsafe class UnacceptedQuestsTabItem : ITabItem
                 foreach (var marker in quest.MarkerData) {
                     var cursorStart = ImGui.GetCursorScreenPos();
                     if (ImGui.Selectable($"##{quest.ObjectiveId}_Selectable_{marker.LevelId}", false, ImGuiSelectableFlags.None,
-                        new Vector2(ImGui.GetContentRegionAvail().X, ElementHeight * ImGuiHelpers.GlobalScale))) {
+                        new Vector2(ImGui.GetContentRegionAvail().X, UiScale.FontPx(ElementHeight)))) {
                         System.IntegrationsController.OpenMap(marker.MapId);
                         System.SystemConfig.FollowPlayer = false;
 
@@ -67,12 +75,12 @@ public unsafe class UnacceptedQuestsTabItem : ITabItem
                     }
 
                     ImGui.SetCursorScreenPos(cursorStart);
-                    ImGui.Image(Service.TextureProvider.GetFromGameIcon(marker.IconId).GetWrapOrEmpty().Handle, ImGuiHelpers.ScaledVector2(ElementHeight, ElementHeight));
+                    ImGui.Image(Service.TextureProvider.GetFromGameIcon(marker.IconId).GetWrapOrEmpty().Handle, UiScale.FontPx(ElementHeight, ElementHeight));
 
                     ImGui.SameLine();
                     var text = $"等級 {questData.ClassJobLevel.First()} {quest.Label}";
 
-                    ImGui.SetCursorPosY(ImGui.GetCursorPosY() + ElementHeight * ImGuiHelpers.GlobalScale / 2.0f - ImGui.CalcTextSize(text).Y / 2.0f);
+                    ImGui.SetCursorPosY(ImGui.GetCursorPosY() + UiScale.FontPx(ElementHeight) / 2.0f - ImGui.CalcTextSize(text).Y / 2.0f);
                     ImGui.Text(text);
                 }
             }
@@ -107,7 +115,7 @@ public unsafe class AcceptedQuestsTabItem : ITabItem
                 foreach (var marker in quest.MarkerData) {
                     var cursorStart = ImGui.GetCursorScreenPos();
                     if (ImGui.Selectable($"##{quest.ObjectiveId}_Selectable_{marker.LevelId}_{index++}", false, ImGuiSelectableFlags.None,
-                        new Vector2(ImGui.GetContentRegionAvail().X, ElementHeight * ImGuiHelpers.GlobalScale))) {
+                        new Vector2(ImGui.GetContentRegionAvail().X, UiScale.FontPx(ElementHeight)))) {
                         System.IntegrationsController.OpenMap(marker.MapId);
                         System.SystemConfig.FollowPlayer = false;
                         System.MapRenderer.DrawOffset = -marker.Position.AsMapVector();
@@ -120,12 +128,12 @@ public unsafe class AcceptedQuestsTabItem : ITabItem
                     };
 
                     ImGui.SetCursorScreenPos(cursorStart);
-                    ImGui.Image(Service.TextureProvider.GetFromGameIcon(iconId).GetWrapOrEmpty().Handle, ImGuiHelpers.ScaledVector2(ElementHeight, ElementHeight));
+                    ImGui.Image(Service.TextureProvider.GetFromGameIcon(iconId).GetWrapOrEmpty().Handle, UiScale.FontPx(ElementHeight, ElementHeight));
 
                     ImGui.SameLine();
                     var text = $"等級 {questData.ClassJobLevel.First()} {quest.Label}";
 
-                    ImGui.SetCursorPosY(ImGui.GetCursorPosY() + ElementHeight * ImGuiHelpers.GlobalScale / 2.0f - ImGui.CalcTextSize(text).Y / 2.0f);
+                    ImGui.SetCursorPosY(ImGui.GetCursorPosY() + UiScale.FontPx(ElementHeight) / 2.0f - ImGui.CalcTextSize(text).Y / 2.0f);
                     ImGui.Text(text);
                 }
             }

@@ -4,6 +4,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility;
+using Mappy.Classes;
 using Dalamud.Interface.Utility.Raii;
 using KamiLib.Window;
 using Mappy.Data;
@@ -12,11 +13,19 @@ namespace Mappy.Windows;
 
 public class FlagHistoryWindow : Window
 {
-    private static float FlagElementHeight => 95.0f * ImGuiHelpers.GlobalScale;
+    private static float FlagElementHeight => UiScale.FontPx(95.0f);
 
-    public FlagHistoryWindow() : base("Mappy－旗標紀錄", new Vector2(400.0f, 400.0f))
+    private static readonly Vector2 DesignMinSize = new(400.0f, 400.0f);
+
+    public FlagHistoryWindow() : base("Mappy－旗標紀錄", DesignMinSize)
     {
         AdditionalInfoTooltip = "顯示最近使用的所有旗標";
+    }
+
+    public override void PreDraw()
+    {
+        base.PreDraw();
+        SizeConstraints = UiScale.MinWindowSize(DesignMinSize);
     }
 
     protected override void DrawContents()
@@ -29,7 +38,7 @@ public class FlagHistoryWindow : Window
         using var id = ImRaii.PushId(flag.GetIdString());
 
         using (ImRaii.Child("flag_container", new Vector2(ImGui.GetContentRegionAvail().X, FlagElementHeight - ImGui.GetStyle().FramePadding.Y * 2.0f))) {
-            using (ImRaii.Child("flag_image_container", new Vector2(155.0f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().Y))) {
+            using (ImRaii.Child("flag_image_container", new Vector2(UiScale.FontPx(155.0f), ImGui.GetContentRegionAvail().Y))) {
                 DrawFlagImage(flag);
             }
 
@@ -76,7 +85,7 @@ public class FlagHistoryWindow : Window
 
     private void DrawButtons(Flag flag)
     {
-        var buttonSize = ImGuiHelpers.ScaledVector2(100.0f, 24.0f);
+        var buttonSize = UiScale.FontPx(100.0f, 24.0f);
 
         ImGui.SetCursorPos(new Vector2(0.0f, ImGui.GetContentRegionMax().Y - buttonSize.Y));
         if (ImGui.Button("定位", buttonSize)) {

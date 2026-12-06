@@ -29,12 +29,20 @@ public class ConfigurationWindow : Window
         new RouteOverlayTab(),
     ]);
 
-    public ConfigurationWindow() : base("Mappy－設定", new Vector2(500.0f, 580.0f))
+    private static readonly Vector2 DesignMinSize = new(500.0f, 580.0f);
+
+    public ConfigurationWindow() : base("Mappy－設定", DesignMinSize)
     {
         System.CommandManager.RegisterCommand(new CommandHandler
         {
             Delegate = _ => System.ConfigWindow.Toggle(), ActivationPath = "/",
         });
+    }
+
+    public override void PreDraw()
+    {
+        base.PreDraw();
+        SizeConstraints = UiScale.MinWindowSize(DesignMinSize);
     }
 
     protected override void DrawContents() => tabBar.Draw();
@@ -61,12 +69,12 @@ public class MapFunctionsTab : ITabItem
             configChanged |= ImGui.Checkbox("圖示隨縮放比例調整", ref System.SystemConfig.ScaleWithZoom);
             configChanged |= ImGui.Checkbox("文字標籤隨縮放比例調整", ref System.SystemConfig.ScaleTextWithZoom);
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
 
             configChanged |= ImGuiTweaks.Checkbox("自動縮放", ref System.SystemConfig.AutoZoom, "依地圖大小自動設定合適的縮放比例。");
             configChanged |= ImGui.SliderFloat("自動縮放比例", ref System.SystemConfig.AutoZoomScaleFactor, 0.20f, 1.00f);
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
 
             configChanged |= ImGui.SliderFloat("縮放速度", ref System.SystemConfig.ZoomSpeed, 0.001f, 0.500f);
             configChanged |= ImGui.SliderFloat("圖示比例", ref System.SystemConfig.IconScale, 0.10f, 3.0f);
@@ -76,7 +84,7 @@ public class MapFunctionsTab : ITabItem
         using (ImRaii.PushIndent()) {
             configChanged |= ImGui.Checkbox("開啟時跟隨玩家", ref System.SystemConfig.FollowOnOpen);
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
 
             DrawCenterModeRadio();
         }
@@ -100,23 +108,23 @@ public class MapFunctionsTab : ITabItem
             configChanged |= ImGui.Checkbox("顯示其他玩家", ref System.SystemConfig.ShowPlayers);
             configChanged |= ImGui.Checkbox("地圖出現時不取得焦點", ref System.SystemConfig.NoFocusOnAppear);
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
 
             configChanged |= ImGui.Checkbox("顯示文字標籤", ref System.SystemConfig.ShowTextLabels);
             configChanged |= ImGui.DragFloat("大型標籤比例", ref System.SystemConfig.LargeAreaTextScale, 0.01f, 1.0f, 4.0f);
             configChanged |= ImGui.DragFloat("小型標籤比例", ref System.SystemConfig.SmallAreaTextScale, 0.01f, 0.5f, 3.0f);
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
 
             configChanged |= ImGui.Checkbox("顯示戰爭迷霧", ref System.SystemConfig.ShowFogOfWar);
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
 
             configChanged |= ImGuiTweaks.Checkbox("顯示小地圖標記", ref System.SystemConfig.ShowMiniMapMarkers,
                 "遊戲另外有一份只給小地圖用的標記，其他插件（例如 EurekaHelper）也會往裡面寫。\n" +
                 "開啟後這些標記也會畫到大地圖上，與大地圖既有標記重覆的會自動去除。");
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
 
             configChanged |= ImGuiTweaks.Checkbox("地圖右鍵「移動到這裡」", ref System.SystemConfig.EnableTravelToHere,
                 "在地圖上按右鍵時多出「移動到這裡」與「停止移動」兩個項目。\n" +
@@ -131,7 +139,7 @@ public class MapFunctionsTab : ITabItem
                 }
             }
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
 
             configChanged |= ImGui.Checkbox("偵錯模式", ref System.SystemConfig.DebugMode);
         }
@@ -141,12 +149,12 @@ public class MapFunctionsTab : ITabItem
             configChanged |= ImGui.DragFloat("字體大小##tooltip", ref System.SystemConfig.TooltipTextScale, 0.01f, 0.50f, 3.00f);
             configChanged |= ImGui.DragFloat("不透明度##tooltip", ref System.SystemConfig.TooltipOpacity, 0.01f, 0.05f, 1.00f);
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
             configChanged |= ImGuiTweaks.Checkbox("跟隨地圖淡化", ref System.SystemConfig.TooltipFollowsMapFade,
                 "工具提示畫在地圖視窗裡面，地圖淡化時它也會跟著一起變淡。\n" +
                 "關閉這個選項之後，工具提示只依照上面的「不透明度」顯示，不受地圖淡化影響。");
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
             configChanged |= ImGuiTweaks.ColorEditWithDefault("說明文字顏色", ref System.SystemConfig.TooltipSecondaryTextColor, KnownColor.LightGray.Vector());
             ImGuiComponents.HelpMarker("滑鼠移到地圖標記上時，提示框第一行名稱以下的文字（例如 F.A.T.E. 的剩餘時間與進度）。");
         }
@@ -155,11 +163,11 @@ public class MapFunctionsTab : ITabItem
         using (ImRaii.PushIndent()) {
             configChanged |= DrawChromeStyleRadio();
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
             configChanged |= ImGui.Checkbox("永遠顯示", ref System.SystemConfig.AlwaysShowToolbar);
             configChanged |= ImGui.Checkbox("滑鼠指向時顯示", ref System.SystemConfig.ShowToolbarOnHover);
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
             configChanged |= ClassicOnlyDragFloat("不透明度##toolbar", ref System.SystemConfig.ToolbarFade);
         }
 
@@ -167,10 +175,10 @@ public class MapFunctionsTab : ITabItem
         using (ImRaii.PushIndent()) {
             configChanged |= ImGui.Checkbox("顯示座標列", ref System.SystemConfig.ShowCoordinateBar);
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
             configChanged |= ImGuiTweaks.ColorEditWithDefault("文字顏色", ref System.SystemConfig.CoordinateTextColor, KnownColor.White.Vector());
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
             configChanged |= ClassicOnlyDragFloat("不透明度##coordinatebar", ref System.SystemConfig.CoordinateBarFade);
         }
 
@@ -296,7 +304,7 @@ public class StyleOptionsTab : ITabItem
             configChanged |= ImGui.Checkbox("切換區域時隱藏", ref System.SystemConfig.HideBetweenAreas);
             configChanged |= ImGui.Checkbox("戰鬥中隱藏", ref System.SystemConfig.HideInCombat);
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
 
             if (ImGuiTweaks.Checkbox("PvP 中允許開啟地圖", ref System.SystemConfig.AllowInPvP,
                     "原版行為是在 PvP 區域（紛爭前線、機工樂園、水晶衝突等）強制關閉 Mappy，改用遊戲原生地圖。\n" +
@@ -314,7 +322,7 @@ public class StyleOptionsTab : ITabItem
             configChanged |= ImGui.Checkbox("顯示區域文字", ref System.SystemConfig.ShowAreaLabel);
             configChanged |= ImGui.Checkbox("顯示子區域文字", ref System.SystemConfig.ShowSubAreaLabel);
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
             configChanged |= ImGuiTweaks.Checkbox("隱藏邊框時在左上角顯示地點卡", ref System.SystemConfig.ShowLocationCard,
                 "「隱藏視窗邊框」開著時沒有標題列，地點完全看不到；這張小卡補上（顯示哪幾層照上面四個勾選）。\n" +
                 "有邊框時標題列已經寫了，不畫。");
@@ -394,10 +402,10 @@ public class PlayerOptionsTab : ITabItem
         using (ImRaii.PushIndent()) {
             configChanged |= ImGui.Checkbox("縮放玩家方向錐", ref System.SystemConfig.ScalePlayerCone);
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
             configChanged |= ImGui.DragFloat("方向錐大小", ref System.SystemConfig.ConeSize, 0.25f);
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
             configChanged |= ImGuiTweaks.ColorEditWithDefault("方向錐顏色", ref System.SystemConfig.PlayerConeColor, KnownColor.CornflowerBlue.Vector() with { W = 0.33f });
             configChanged |= ImGuiTweaks.ColorEditWithDefault("方向錐外框顏色", ref System.SystemConfig.PlayerConeOutlineColor,
                 KnownColor.CornflowerBlue.Vector() with { W = 1.00f });
@@ -408,7 +416,7 @@ public class PlayerOptionsTab : ITabItem
             configChanged |= ImGui.Checkbox("顯示雷達範圍", ref System.SystemConfig.ShowRadar);
             configChanged |= ImGui.Checkbox("任務中顯示", ref System.SystemConfig.ShowRadarInDuties);
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
 
             configChanged |= ImGuiTweaks.ColorEditWithDefault("雷達區域顏色", ref System.SystemConfig.RadarColor, KnownColor.Gray.Vector() with { W = 0.10f });
             configChanged |= ImGuiTweaks.ColorEditWithDefault("雷達外框顏色", ref System.SystemConfig.RadarOutlineColor, KnownColor.Gray.Vector() with { W = 0.30f });
@@ -418,7 +426,7 @@ public class PlayerOptionsTab : ITabItem
         using (ImRaii.PushIndent()) {
             configChanged |= ImGui.Checkbox("顯示玩家圖示", ref System.SystemConfig.ShowPlayerIcon);
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
             configChanged |= ImGui.DragFloat("玩家圖示大小", ref System.SystemConfig.PlayerIconScale, 0.05f);
         }
 
@@ -428,7 +436,7 @@ public class PlayerOptionsTab : ITabItem
                 "在其他玩家的圖示底下墊一個色點。\n" +
                 "小隊與團隊成員不受此選項影響，它們一直都是用另外的圖示顯示。");
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
 
             configChanged |= ImGuiTweaks.ColorEditWithDefault("好友顏色", ref System.SystemConfig.FriendMarkerColor,
                 KnownColor.Gold.Vector() with { W = 0.85f });
@@ -439,7 +447,7 @@ public class PlayerOptionsTab : ITabItem
             configChanged |= ImGuiTweaks.ColorEditWithDefault("色點外框顏色", ref System.SystemConfig.SocialMarkerOutlineColor,
                 KnownColor.Black.Vector() with { W = 0.60f });
 
-            ImGuiHelpers.ScaledDummy(5.0f);
+            UiScale.Dummy(5.0f);
             configChanged |= ImGui.DragFloat("色點大小", ref System.SystemConfig.SocialMarkerRadius, 0.1f, 2.0f, 30.0f);
         }
 
@@ -650,7 +658,7 @@ public class IconConfigurationTab : ITabItem
 
     public void Draw()
     {
-        using (var leftChild = ImRaii.Child("left_child", new Vector2(48.0f * ImGuiHelpers.GlobalScale + ImGui.GetStyle().ItemSpacing.X, ImGui.GetContentRegionAvail().Y))) {
+        using (var leftChild = ImRaii.Child("left_child", new Vector2(UiScale.FontPx(48.0f) + ImGui.GetStyle().ItemSpacing.X, ImGui.GetContentRegionAvail().Y))) {
             if (leftChild) {
                 using var selectionList = ImRaii.ListBox("iconSelection", ImGui.GetContentRegionAvail());
 
@@ -660,12 +668,12 @@ public class IconConfigurationTab : ITabItem
 
                     var texture = Service.TextureProvider.GetFromGameIcon(iconId).GetWrapOrEmpty();
                     var cursorStart = ImGui.GetCursorScreenPos();
-                    if (ImGui.Selectable($"##iconSelect{iconId}", currentSetting == settings, ImGuiSelectableFlags.None, ImGuiHelpers.ScaledVector2(32.0f, 32.0f))) {
+                    if (ImGui.Selectable($"##iconSelect{iconId}", currentSetting == settings, ImGuiSelectableFlags.None, UiScale.FontPx(32.0f, 32.0f))) {
                         currentSetting = currentSetting == settings ? null : settings;
                     }
 
                     ImGui.SetCursorScreenPos(cursorStart);
-                    ImGui.Image(texture.Handle, texture.Size / 2.0f * ImGuiHelpers.GlobalScale);
+                    ImGui.Image(texture.Handle, UiScale.FontPx(texture.Size.X / 2.0f, texture.Size.Y / 2.0f));
                 }
             }
         }
@@ -701,15 +709,15 @@ public class IconConfigurationTab : ITabItem
                         settingsChanged |= ImGui.Checkbox("允許工具提示", ref currentSetting.AllowTooltip);
                         settingsChanged |= ImGui.Checkbox("允許點擊互動", ref currentSetting.AllowClick);
 
-                        ImGuiHelpers.ScaledDummy(5.0f);
+                        UiScale.Dummy(5.0f);
                         settingsChanged |= ImGuiTweaks.ColorEditWithDefault("顏色", ref currentSetting.Color, KnownColor.White.Vector());
 
-                        ImGuiHelpers.ScaledDummy(5.0f);
+                        UiScale.Dummy(5.0f);
                         settingsChanged |= ImGui.DragFloat("圖示比例", ref currentSetting.Scale, 0.01f, 0.05f, 20.0f);
                     }
 
-                    ImGui.SetCursorPosY(ImGui.GetContentRegionMax().Y - 25.0f * ImGuiHelpers.GlobalScale);
-                    if (ImGui.Button("重設為預設值", new Vector2(ImGui.GetContentRegionAvail().X, 25.0f * ImGuiHelpers.GlobalScale))) {
+                    ImGui.SetCursorPosY(ImGui.GetContentRegionMax().Y - UiScale.FontPx(25.0f));
+                    if (ImGui.Button("重設為預設值", new Vector2(ImGui.GetContentRegionAvail().X, UiScale.FontPx(25.0f)))) {
                         currentSetting.Reset();
                         System.IconConfig.Save();
                     }

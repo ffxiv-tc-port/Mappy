@@ -7,6 +7,7 @@ using Dalamud.Game.Text;
 using Dalamud.Interface;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Utility;
+using Mappy.Classes;
 using Dalamud.Interface.Utility.Raii;
 using FFXIVClientStructs.FFXIV.Client.Game.Fate;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
@@ -21,9 +22,17 @@ public class FateListWindow : Window
 {
     private const float ElementHeight = 48.0f;
 
-    public FateListWindow() : base("Mappy－危命任務清單", new Vector2(300.0f, 400.0f))
+    private static readonly Vector2 DesignMinSize = new(300.0f, 400.0f);
+
+    public FateListWindow() : base("Mappy－危命任務清單", DesignMinSize)
     {
         AdditionalInfoTooltip = "顯示目前所在地區的危命任務";
+    }
+
+    public override void PreDraw()
+    {
+        base.PreDraw();
+        SizeConstraints = UiScale.MinWindowSize(DesignMinSize);
     }
 
     protected override unsafe void DrawContents()
@@ -38,7 +47,7 @@ public class FateListWindow : Window
 
                 var cursorStart = ImGui.GetCursorScreenPos();
                 if (ImGui.Selectable($"##{fate->FateId}_Selectable", false, ImGuiSelectableFlags.None,
-                    new Vector2(ImGui.GetContentRegionAvail().X, ElementHeight * ImGuiHelpers.GlobalScale))) {
+                    new Vector2(ImGui.GetContentRegionAvail().X, UiScale.FontPx(ElementHeight)))) {
                     OnFateClick(fate);
                 }
 
@@ -104,13 +113,13 @@ public class FateListWindow : Window
 
     private static unsafe void DrawFateInfo(FateContext* fate)
     {
-        using (ImRaii.Child($"image_child_{fate->FateId}", new Vector2(ElementHeight, ElementHeight), false, ImGuiWindowFlags.NoInputs)) {
-            ImGui.Image(Service.TextureProvider.GetFromGameIcon(fate->IconId).GetWrapOrEmpty().Handle, ImGuiHelpers.ScaledVector2(ElementHeight, ElementHeight));
+        using (ImRaii.Child($"image_child_{fate->FateId}", UiScale.FontPx(ElementHeight, ElementHeight), false, ImGuiWindowFlags.NoInputs)) {
+            ImGui.Image(Service.TextureProvider.GetFromGameIcon(fate->IconId).GetWrapOrEmpty().Handle, UiScale.FontPx(ElementHeight, ElementHeight));
         }
 
         ImGui.SameLine();
 
-        using (ImRaii.Child($"text_child_{fate->FateId}", new Vector2(ImGui.GetContentRegionAvail().X, ElementHeight), false, ImGuiWindowFlags.NoInputs)) {
+        using (ImRaii.Child($"text_child_{fate->FateId}", new Vector2(ImGui.GetContentRegionAvail().X, UiScale.FontPx(ElementHeight)), false, ImGuiWindowFlags.NoInputs)) {
             ImGui.TextColored(FateContextExtensions.GetColor(fate, 1.0f), $"等級 {fate->Level} {fate->Name}");
 
             if (fate->State is FateState.Running) {

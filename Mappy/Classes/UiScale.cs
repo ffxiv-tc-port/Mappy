@@ -1,4 +1,6 @@
+using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
 
 namespace Mappy.Classes;
 
@@ -15,4 +17,24 @@ public static class UiScale
     public static float FontPx(float designPixels) => Scale(designPixels, ImGui.GetFontSize());
 
     public static float Scale(float designPixels, float fontSizePx) => designPixels * fontSizePx / FactoryFontSizePx;
+
+    public static Vector2 FontPx(float designX, float designY) => new(FontPx(designX), FontPx(designY));
+
+    public static void Dummy(float designPixels) => ImGui.Dummy(new Vector2(FontPx(designPixels)));
+
+    /// <summary>
+    /// 給 Dalamud Window 的 SizeConstraints：Window 套用時會再乘 GlobalScale，這裡先除掉。
+    /// 要在 <c>PreDraw</c> 呼叫（字級可在執行中改，建構子裡也還沒有繪製中的字型）。
+    /// </summary>
+    public static Vector2 WindowSize(Vector2 design) => design * (ImGui.GetFontSize() / (FactoryFontSizePx * ImGuiHelpers.GlobalScale));
+
+    public static Dalamud.Interface.Windowing.Window.WindowSizeConstraints MinWindowSize(Vector2 design, bool fixedSize = false)
+    {
+        var min = WindowSize(design);
+        return new Dalamud.Interface.Windowing.Window.WindowSizeConstraints
+        {
+            MinimumSize = min,
+            MaximumSize = fixedSize ? min : new Vector2(float.PositiveInfinity),
+        };
+    }
 }

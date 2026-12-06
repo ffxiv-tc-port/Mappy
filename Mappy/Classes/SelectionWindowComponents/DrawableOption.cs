@@ -4,6 +4,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility;
+using Mappy.Classes;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Utility;
 using Lumina.Excel.Sheets;
@@ -16,9 +17,9 @@ public abstract class DrawableOption
 
     public virtual Map Map { get; set; }
 
-    protected static float Width => 133.5f * ImGuiHelpers.GlobalScale;
+    protected static float Width => UiScale.FontPx(133.5f);
 
-    protected static float Height => 75.0f * ImGuiHelpers.GlobalScale;
+    protected static float Height => UiScale.FontPx(75.0f);
 
     protected abstract void DrawIcon();
 
@@ -53,7 +54,7 @@ public abstract class DrawableOption
         using var contentsFrame = ImRaii.Child($"contents_frame#{GetElementKey()}", new Vector2(ImGui.GetContentRegionAvail().X, Height), false, ImGuiWindowFlags.NoInputs);
         if (!contentsFrame) return;
 
-        ImGuiHelpers.ScaledDummy(1.0f);
+        UiScale.Dummy(1.0f);
 
         using var table = ImRaii.Table("data_table", 2, ImGuiTableFlags.SizingStretchProp);
         if (!table) return;
