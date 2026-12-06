@@ -32,7 +32,15 @@ public class MarkerIpcController : IDisposable
     private const int MaxMarkersPerSource = 512;
     private const int MaxTooltipLength = 256;
 
+    // 來源名是使用者開關的鍵、會永久寫進設定；與路線疊加層的上限相同。
+    private const int MaxSourceLength = 64;
+
+    private const long RejectLogIntervalMs = 60_000;
+    private const int MaxRejectLogKeys = 256;
+
     private readonly object syncRoot = new();
+    private readonly object rejectLogLock = new();
+    private readonly Dictionary<string, RejectLogState> rejectLog = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<IpcMarker>> markersBySource = [];
     private uint nextHandle = 1;
 
@@ -79,10 +87,12 @@ public class MarkerIpcController : IDisposable
         if (!float.IsFinite(mapCoordinates.X) || !float.IsFinite(mapCoordinates.Y)) return 0;
 
         var trimmedSource = source.Trim();
-        var safeTooltip = tooltip ?? string.Empty;
-        if (safeTooltip.Length > MaxTooltipLength) {
-            safeTooltip = safeTooltip[..MaxTooltipLength];
+        if (trimmedSource.Length > MaxSourceLength) {
+            LogRejected(trimmedSource, $"來源名超過 {MaxSourceLength} 字");
+            return 0;
         }
+
+        var safeTooltip = Truncate(tooltip ?? string.Empty, MaxTooltipLength);
 
         // 這把鎖繪製端每幀都要拿（CopyMarkersForMap），而 IPC 端點是在呼叫端的執行緒上執行的，
         // 任何外掛隨時可能進來。所以鎖內只改狀態，把「要印什麼、要不要存檔」記進區域變數；
@@ -90,12 +100,12 @@ public class MarkerIpcController : IDisposable
         uint handle = 0;
         var needsSave = false;
         string? newSourceLog = null;
-        string? rejectedLog = null;
+        string? rejectedReason = null;
 
         lock (syncRoot) {
             if (!markersBySource.TryGetValue(trimmedSource, out var sourceMarkers)) {
                 if (markersBySource.Count >= MaxSources) {
-                    rejectedLog = $"[Mappy] 標記來源數量已達上限 {MaxSources}，拒絕新來源「{trimmedSource}」。";
+                    rejectedReason = $"標記來源數量已達上限 {MaxSources}";
                 }
                 else {
                     sourceMarkers = [];
@@ -112,7 +122,7 @@ public class MarkerIpcController : IDisposable
             // 被拒絕就不會走到下面配識別碼。
             if (sourceMarkers is not null) {
                 if (sourceMarkers.Count >= MaxMarkersPerSource) {
-                    rejectedLog = $"[Mappy] 來源「{trimmedSource}」的標記數已達上限 {MaxMarkersPerSource}，拒絕新標記。";
+                    rejectedReason = $"標記數已達上限 {MaxMarkersPerSource}";
                 }
                 else {
                     handle = nextHandle++;
@@ -138,11 +148,52 @@ public class MarkerIpcController : IDisposable
             Service.Log.Information(newSourceLog);
         }
 
-        if (rejectedLog is not null) {
-            Service.Log.Information(rejectedLog);
+        if (rejectedReason is not null) {
+            LogRejected(trimmedSource, rejectedReason);
         }
 
         return handle;
+    }
+
+    private static string Truncate(string text, int maxLength)
+    {
+        if (text.Length <= maxLength) return text;
+
+        // 不要從代理字組中間切開。
+        var length = char.IsHighSurrogate(text[maxLength - 1]) ? maxLength - 1 : maxLength;
+        return text[..length];
+    }
+
+    /// <summary>同一個「來源＋原因」每 60 秒最多記一行，期間被擋下的次數併進下一行。在 syncRoot 外呼叫。</summary>
+    private void LogRejected(string source, string reason)
+    {
+        var safeSource = Truncate(source, MaxSourceLength);
+        var throttleKey = safeSource + "|" + reason;
+        var now = Environment.TickCount64;
+        int suppressed;
+
+        lock (rejectLogLock) {
+            if (rejectLog.TryGetValue(throttleKey, out var previous) && now - previous.LastLoggedAtMs < RejectLogIntervalMs) {
+                previous.Suppressed++;
+                return;
+            }
+
+            if (previous is null && rejectLog.Count >= MaxRejectLogKeys) {
+                rejectLog.Clear();
+            }
+
+            suppressed = previous?.Suppressed ?? 0;
+            rejectLog[throttleKey] = new RejectLogState { LastLoggedAtMs = now };
+        }
+
+        var suffix = suppressed > 0 ? $"（前 60 秒內另有 {suppressed} 次同樣原因，未逐筆記錄）" : string.Empty;
+        Service.Log.Information($"[Mappy] 標記 IPC（來源「{safeSource}」）拒絕：{reason}{suffix}");
+    }
+
+    private sealed class RejectLogState
+    {
+        public long LastLoggedAtMs;
+        public int Suppressed;
     }
 
     private bool RemoveMarker(string source, uint handle)

@@ -459,6 +459,8 @@ public class PlayerOptionsTab : ITabItem
 
 public class IpcMarkerTab : ITabItem
 {
+    private readonly List<string> orphanSources = [];
+
     public string Name => "插件標記";
 
     public bool Disabled => false;
@@ -475,7 +477,6 @@ public class IpcMarkerTab : ITabItem
 
                 ImGui.TextWrapped("目前沒有任何插件把標記放到 Mappy 上。\n" +
                                   "支援這項功能的插件載入之後，來源會自動出現在這裡。");
-                return;
             }
 
             var configChanged = false;
@@ -492,10 +493,52 @@ public class IpcMarkerTab : ITabItem
                 ImGuiTweaks.TextColoredUnformatted(KnownColor.Gray.Vector(), $"（{count} 個標記）");
             }
 
+            configChanged |= DrawOrphanSources(sources);
+
             if (configChanged) {
                 SystemConfig.Save();
             }
         }
+    }
+
+    /// <summary>設定裡有、這次啟動以來沒放過標記的來源（路線疊加層的來源由「疊加層」分頁列）：可以改開關或從設定刪掉。</summary>
+    private bool DrawOrphanSources(List<(string Source, int Count)> sessionSources)
+    {
+        orphanSources.Clear();
+        foreach (var source in System.SystemConfig.IpcSourceEnabled.Keys) {
+            if (System.SystemConfig.RouteOverlaySources.ContainsKey(source)) continue;
+            if (sessionSources.Exists(entry => entry.Source == source)) continue;
+
+            orphanSources.Add(source);
+        }
+
+        if (orphanSources.Count is 0) return false;
+
+        orphanSources.Sort(StringComparer.OrdinalIgnoreCase);
+
+        UiScale.Dummy(5.0f);
+        ImGuiTweaks.TextColoredUnformatted(KnownColor.Gray.Vector(), "以前出現過、這次遊戲啟動以來還沒放過標記的來源：");
+
+        var changed = false;
+        foreach (var source in orphanSources) {
+            var enabled = !System.SystemConfig.IpcSourceEnabled.TryGetValue(source, out var value) || value;
+
+            if (ImGui.Checkbox($"{IpcSourceNames.Display(source)}##ipcOrphanSource{source}", ref enabled)) {
+                System.SystemConfig.IpcSourceEnabled[source] = enabled;
+                changed = true;
+            }
+
+            ImGui.SameLine();
+            if (ImGui.SmallButton($"移除##ipcOrphanRemove{source}")) {
+                changed |= System.SystemConfig.IpcSourceEnabled.TryRemove(source, out _);
+            }
+
+            if (ImGui.IsItemHovered()) {
+                ImGui.SetTooltip("從設定裡刪掉這個來源。它之後再放標記時會重新出現，預設為顯示。");
+            }
+        }
+
+        return changed;
     }
 }
 
