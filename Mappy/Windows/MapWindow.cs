@@ -533,7 +533,8 @@ public class MapWindow : Window
     {
         AgentMap.Instance()->Hide();
 
-        SystemConfig.Save();
+        // 每次關地圖都會走：交給框架執行緒下一幀寫檔。卸載路徑另由 MappyPlugin.Dispose 直接存一次。
+        SystemConfig.RequestSave();
     }
 
     private void ProcessMouseScroll()

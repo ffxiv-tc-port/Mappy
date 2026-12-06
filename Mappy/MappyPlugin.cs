@@ -104,6 +104,9 @@ public sealed class MappyPlugin : IDalamudPlugin
             Service.Log.Error(exception, "[Mappy] 卸載時關閉視窗失敗，其餘清理照常進行。");
         }
 
+        // Framework.Update 已退訂，RequestSave 不會再被 flush：卸載時直接存一次。
+        SystemConfig.Save();
+
         System.VnavmeshIpc.Dispose();
         System.RouteOverlayController.Dispose();
         System.MarkerIpcController.Dispose();
