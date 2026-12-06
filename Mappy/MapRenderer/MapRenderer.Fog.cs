@@ -31,6 +31,10 @@ public unsafe partial class MapRenderer
     [Signature("E8 ?? ?? ?? ?? 48 8B 4B 30 FF 15 ?? ?? ?? ??", DetourName = nameof(OnImmediateContextProcessCommands), Fallibility = Fallibility.Fallible)]
     private readonly Hook<ImmediateContextProcessCommands>? immediateContextProcessCommandsHook = null;
 
+    // 啟用前抄下 Original：detour 跑在 RenderThread，卸載時 hook 在另一條執行緒 Dispose 後再讀屬性會擲 ObjectDisposedException。
+    // Reloaded 的 Dispose 只 Disable、跳板不釋放，抄下的委派之後仍可呼叫。
+    private ImmediateContextProcessCommands? immediateContextProcessCommandsOriginal;
+
     // AddonAreaMap 與 AtkComponentMap 在本 pin 的 FFXIVClientStructs 裡**都沒有具名成員**
     // （兩者都是空結構，只有 Size：0x7E0 與 0x420），所以下面兩個位移只能寫數字。
     // 遊戲改版時這兩個位移要重驗。
@@ -82,9 +86,11 @@ public unsafe partial class MapRenderer
         Service.Hooker.InitializeFromAttributes(this);
         if (immediateContextProcessCommandsHook is null) {
             Service.Log.Warning("[Mappy] 找不到繪圖指令處理函式（遊戲改版後特徵碼對不上），「顯示戰爭迷霧」的迷霧貼圖不會更新，其餘功能照常。");
+            return;
         }
 
-        immediateContextProcessCommandsHook?.Enable();
+        immediateContextProcessCommandsOriginal = immediateContextProcessCommandsHook.Original;
+        immediateContextProcessCommandsHook.Enable();
     }
 
     private void UnloadFogHooks()
@@ -120,7 +126,7 @@ public unsafe partial class MapRenderer
         // 我們自己的工作即使整段失敗，原函式也一定要被叫下去，否則遊戲這一幀不會被畫出來。
         HookSafety.ExecuteSafe(updateMaskingTextureAction, Service.Log, "Exception during OnImmediateContextProcessCommands");
 
-        immediateContextProcessCommandsHook!.Original(commands, bufferGroup, a3);
+        immediateContextProcessCommandsOriginal!(commands, bufferGroup, a3);
     }
 
     private void UpdateMaskingTextureIfRequested()
@@ -180,7 +186,8 @@ public unsafe partial class MapRenderer
         var flagsChanged = lastKnownDiscoveryFlags != CurrentDiscoveryFlags;
         lastKnownDiscoveryFlags = CurrentDiscoveryFlags;
 
-        if (flagsChanged) {
+        // hook 不在就沒有人會清「要求更新」旗標：不設旗標、不走 addon 指標鏈，直接畫預設底紋。
+        if (flagsChanged && immediateContextProcessCommandsHook is not null) {
             Service.Log.Debug("[Fog of War] Discovery Bits Changed, updating fog texture.");
 
             // 世代與時間戳都要在旗標之前發佈：hook 看到旗標為真時才保證讀得到本輪的值。
