@@ -21,6 +21,7 @@ public class LifestreamIpc
     private readonly ICallGateSubscriber<uint> getActiveResidentialAetheryte;
     private readonly ICallGateSubscriber<uint> getActiveCustomAetheryte;
     private readonly ICallGateSubscriber<bool> isBusy;
+    private bool isBusyFailing;
 
     /// <remarks>
     /// 回 false 代表 <b>Lifestream 一件事都沒有排</b>（忙碌中、人不能動、算不出路線…），
@@ -164,10 +165,17 @@ public class LifestreamIpc
         if (!IsAvailable) return null;
 
         try {
-            return isBusy.InvokeFunc();
+            var busy = isBusy.InvokeFunc();
+            isBusyFailing = false;
+            return busy;
         }
         catch (Exception exception) {
-            Service.Log.Information(exception, "[Mappy] 查詢 Lifestream.IsBusy 失敗。");
+            // 右鍵選單開著時會一直問：同一段失敗只記第一次，成功過一次之後再失敗才會再記。
+            if (!isBusyFailing) {
+                isBusyFailing = true;
+                Service.Log.Information(exception, "[Mappy] 查詢 Lifestream.IsBusy 失敗。");
+            }
+
             return null;
         }
     }

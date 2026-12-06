@@ -27,6 +27,10 @@ public class VnavmeshIpc : IDisposable
     private readonly ICallGateSubscriber<object> pathStop;
     private readonly ICallGateSubscriber<bool> pathfindInProgress;
 
+    // 右鍵選單與補送停止會一直問：每個端點同一段失敗只記第一次，成功過一次之後再失敗才會再記。
+    private bool pathIsRunningFailing;
+    private bool pathfindInProgressFailing;
+
     // 型別與提供端（vnavmesh IPCProvider）逐字相同，CallGate 才會直接回傳那份 List 而不走 JSON 轉換。
     private readonly ICallGateSubscriber<List<Vector3>> pathListWaypoints;
     private bool listWaypointsFailing;
@@ -81,10 +85,16 @@ public class VnavmeshIpc : IDisposable
         if (!IsAvailable) return false;
 
         try {
-            return pathIsRunning.InvokeFunc();
+            var running = pathIsRunning.InvokeFunc();
+            pathIsRunningFailing = false;
+            return running;
         }
         catch (Exception exception) {
-            Service.Log.Information(exception, "[Mappy] 呼叫 vnavmesh.Path.IsRunning 失敗。");
+            if (!pathIsRunningFailing) {
+                pathIsRunningFailing = true;
+                Service.Log.Information(exception, "[Mappy] 呼叫 vnavmesh.Path.IsRunning 失敗。");
+            }
+
             return false;
         }
     }
@@ -96,10 +106,16 @@ public class VnavmeshIpc : IDisposable
         if (!IsAvailable) return false;
 
         try {
-            return pathfindInProgress.InvokeFunc();
+            var inProgress = pathfindInProgress.InvokeFunc();
+            pathfindInProgressFailing = false;
+            return inProgress;
         }
         catch (Exception exception) {
-            Service.Log.Information(exception, "[Mappy] 呼叫 vnavmesh.SimpleMove.PathfindInProgress 失敗。");
+            if (!pathfindInProgressFailing) {
+                pathfindInProgressFailing = true;
+                Service.Log.Information(exception, "[Mappy] 呼叫 vnavmesh.SimpleMove.PathfindInProgress 失敗。");
+            }
+
             return false;
         }
     }

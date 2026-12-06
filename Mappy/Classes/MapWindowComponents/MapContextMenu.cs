@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using System;
+using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Mappy.Classes;
@@ -19,6 +20,13 @@ namespace Mappy.Classes.MapWindowComponents;
 
 public unsafe class MapContextMenu
 {
+    // 移動狀態要問插件清單與 IPC：選單打開那一幀算一次，之後每 250 ms 更新；按下去的那一刻再重算一次。
+    private const long TravelStateRefreshMs = 250;
+
+    private long nextTravelStateRefreshAt;
+    private TravelState travelState;
+    private StopTravelState stopTravelState;
+
     public void Draw(Vector2 mapDrawOffset)
     {
         using var contextMenu = ImRaii.ContextPopup("Mappy_Context_Menu");
@@ -44,6 +52,7 @@ public unsafe class MapContextMenu
         if (System.SystemConfig.EnableTravelToHere) {
             UiScale.Dummy(5.0f);
 
+            RefreshTravelStatesIfDue(mapDrawOffset);
             DrawTravelToHere(mapDrawOffset);
             DrawStopTravel();
         }
@@ -85,13 +94,19 @@ public unsafe class MapContextMenu
     /// 「移動到這裡」：插旗＋把整段前往交給 Lifestream（跨區傳送、上坐騎、飛過去都在它那邊）。
     /// 🔴 這是<b>使用者親手點下去</b>才會發生的一次性動作，沒有任何事件驅動的自動接手鏈。
     /// </summary>
-    private static void DrawTravelToHere(Vector2 mapDrawOffset)
+    private void DrawTravelToHere(Vector2 mapDrawOffset)
     {
-        var cursorPosition = ImGui.GetMousePosOnOpeningCurrentPopup();
-        var state = GetTravelState(cursorPosition, mapDrawOffset);
+        var state = travelState;
 
         if (ImGui.MenuItem("移動到這裡", state.RowNote, false, state.CanTravel) && state.CanTravel) {
-            BeginTravel(state);
+            // 快取最多晚 250 ms：真的要動之前照當下狀態重算，不照舊的那份出發。
+            var current = GetTravelState(ImGui.GetMousePosOnOpeningCurrentPopup(), mapDrawOffset);
+            if (current.CanTravel) {
+                BeginTravel(current);
+            }
+            else {
+                Service.ChatGui.PrintError($"[Mappy] 無法移動：{current.RowNote}");
+            }
         }
 
         // ⚠️ 停用中的項目預設不回報 hover，一定要 AllowWhenDisabled 才問得到——
@@ -101,10 +116,39 @@ public unsafe class MapContextMenu
         }
     }
 
+    private void RefreshTravelStatesIfDue(Vector2 mapDrawOffset)
+    {
+        var now = Environment.TickCount64;
+        if (!ImGui.IsWindowAppearing() && now < nextTravelStateRefreshAt) return;
+
+        nextTravelStateRefreshAt = now + TravelStateRefreshMs;
+        travelState = GetTravelState(ImGui.GetMousePosOnOpeningCurrentPopup(), mapDrawOffset);
+        stopTravelState = GetStopTravelState();
+    }
+
     /// <summary>
     /// 「停止移動」：同時中止 Lifestream 的工作佇列與 vnavmesh 的路徑。
     /// </summary>
-    private static void DrawStopTravel()
+    private void DrawStopTravel()
+    {
+        var (canStop, rowNote, tooltip) = stopTravelState;
+
+        if (ImGui.MenuItem("停止移動", rowNote, false, canStop) && canStop) {
+            var aborted = System.LifestreamIpc.TryAbort();
+            System.VnavmeshIpc.RequestStop();
+
+            Service.Log.Information($"[Mappy] 使用者要求停止移動。Lifestream.Abort 送出={aborted}。");
+            Service.ChatGui.Print("[Mappy] 已要求停止移動。");
+        }
+
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) {
+            ImGui.SetTooltip(tooltip);
+        }
+    }
+
+    private readonly record struct StopTravelState(bool CanStop, string RowNote, string Tooltip);
+
+    private static StopTravelState GetStopTravelState()
     {
         var lifestreamBusy = System.LifestreamIpc.IsLifestreamBusy();
         var navBusy = System.VnavmeshIpc.IsPathRunning() || System.VnavmeshIpc.IsPathfindInProgress() || System.VnavmeshIpc.IsEnforcingStop;
@@ -127,17 +171,7 @@ public unsafe class MapContextMenu
                 : "中止 Lifestream 的工作佇列，並要求 vnavmesh 停止移動。\n" +
                   "（會持續補送停止最多 3 秒，蓋過「路徑還在背景計算」那段。）";
 
-        if (ImGui.MenuItem("停止移動", rowNote, false, canStop) && canStop) {
-            var aborted = System.LifestreamIpc.TryAbort();
-            System.VnavmeshIpc.RequestStop();
-
-            Service.Log.Information($"[Mappy] 使用者要求停止移動。Lifestream.Abort 送出={aborted}。");
-            Service.ChatGui.Print("[Mappy] 已要求停止移動。");
-        }
-
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) {
-            ImGui.SetTooltip(tooltip);
-        }
+        return new StopTravelState(canStop, rowNote, tooltip);
     }
 
     /// <summary>「移動到這裡」這一列現在應該長什麼樣子。</summary>
