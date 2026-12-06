@@ -41,6 +41,12 @@ public unsafe partial class MapRenderer
     private const int MapComponentOffset = 0x430;
     private const int MaskTextureOffset = 0x270;
 
+    // 迷霧合成寫死的尺寸：遮罩 128×128、底紋 2048×2048，每像素 4 位元組。
+    private const int MaskSize = 128;
+    private const int MaskRowBytes = MaskSize * 4;
+    private const int MaskBytes = MaskRowBytes * MaskSize;
+    private const int FogTextureBytes = 2048 * 2048 * 4;
+
     // 下界擋「假 null」（會被當成 NullReference 攔下來的低位址），上界擋 non-canonical 位址。
     // 解參考之前這兩個檢查是唯一擋得住 AccessViolation 的東西 —— try/catch 擋不到它。
     private const ulong MinimumPlausiblePointer = 0x1_0000;
@@ -155,10 +161,10 @@ public unsafe partial class MapRenderer
                 return;
             }
 
-            var maskBytes = ReadMaskTextureBytes(maskSource.D3D11Texture2D);
+            var maskBytes = ReadMaskTextureBytes(maskSource.D3D11Texture2D, out var readFailure);
 
             if (maskBytes is null) {
-                Service.Log.Information("[Mappy] 霧貼圖：讀回探索遮罩貼圖失敗，這次略過更新。");
+                Service.Log.Information($"[Mappy] 霧貼圖：讀回探索遮罩貼圖失敗（{readFailure}），這次略過更新。");
                 return;
             }
 
@@ -224,7 +230,18 @@ public unsafe partial class MapRenderer
         }
     }
 
+    // 執行緒集區上跑、沒人觀察的 Task：例外在這裡接住記一行，不留給 Dalamud 在記憶體回收時才補記。
     private void LoadFogTexture(string vanillaBgPath, byte[] maskBytes, long generation)
+    {
+        try {
+            LoadFogTextureCore(vanillaBgPath, maskBytes, generation);
+        }
+        catch (Exception exception) {
+            Service.Log.Information(exception, "[Mappy] 霧貼圖：合成迷霧貼圖失敗，這次不更新。");
+        }
+    }
+
+    private void LoadFogTextureCore(string vanillaBgPath, byte[] maskBytes, long generation)
     {
         // 卸載期不要再碰 Dalamud 的貼圖服務。這支整支都在執行緒集區上跑，
         // 路徑與遮罩位元組都是呼叫端交棒的快照，所以這裡不再有任何原生指標可解。
@@ -239,6 +256,17 @@ public unsafe partial class MapRenderer
 
         // Load non-transparent background texture
         var backgroundBytes = bgFile.GetRgbaImageData();
+
+        // 底紋可能被材質模組換成別的尺寸，下面的迴圈寫死 2048×2048。
+        if (backgroundBytes.Length != FogTextureBytes) {
+            Service.Log.Information($"[Mappy] 霧貼圖：地圖底紋解出來是 {backgroundBytes.Length} 位元組，不是 2048×2048 的 {FogTextureBytes}，這次不更新。");
+            return;
+        }
+
+        if (maskBytes.Length != MaskBytes) {
+            Service.Log.Information($"[Mappy] 霧貼圖：探索遮罩是 {maskBytes.Length} 位元組，不是 128×128 的 {MaskBytes}，這次不更新。");
+            return;
+        }
 
         var timer = Stopwatch.StartNew();
 
@@ -351,15 +379,25 @@ public unsafe partial class MapRenderer
     /// 把遊戲的遮罩貼圖複製到一張 staging 貼圖再讀回 CPU。呼叫點刻意留在 ProcessCommands 的
     /// detour 裡（進 Original 之前），那一刻 RenderThread 獨佔 immediate context。
     /// </summary>
-    private static byte[]? ReadMaskTextureBytes(nint d3D11Texture2D)
+    private static byte[]? ReadMaskTextureBytes(nint d3D11Texture2D, out string? failureReason)
     {
+        failureReason = null;
+
         var deviceHandle = Service.PluginInterface.UiBuilder.DeviceHandle;
-        if (deviceHandle == nint.Zero) return null;
+        if (deviceHandle == nint.Zero) {
+            failureReason = "還沒有 D3D 裝置";
+            return null;
+        }
 
         var device = CppObject.FromPointer<Device>(deviceHandle);
         var texture = CppObject.FromPointer<Texture2D>(d3D11Texture2D);
 
         var sourceDescription = texture.Description;
+        if (sourceDescription.Width != MaskSize || sourceDescription.Height != MaskSize || !IsFourBytesPerPixel(sourceDescription.Format)) {
+            failureReason = $"遮罩貼圖是 {sourceDescription.Width}×{sourceDescription.Height}、{sourceDescription.Format}，不是預期的 128×128、每像素 4 位元組";
+            return null;
+        }
+
         var desc = new Texture2DDescription
         {
             ArraySize = 1,
@@ -378,19 +416,33 @@ public unsafe partial class MapRenderer
         var context = device.ImmediateContext;
 
         context.CopyResource(texture, stagingTexture);
-        context.MapSubresource(stagingTexture, 0, MapMode.Read, MapFlags.None, out var dataStream);
+        var mapped = context.MapSubresource(stagingTexture, 0, MapMode.Read, MapFlags.None);
 
         try {
-            using var pixelDataStream = new MemoryStream();
-            dataStream.CopyTo(pixelDataStream);
+            // 驅動可以把每列補齊到更寬：照 RowPitch 逐列抄成緊密排列，合成迴圈才能用 (x + y * 128) * 4 定位。
+            if (mapped.RowPitch < MaskRowBytes) {
+                failureReason = $"讀回的列距 {mapped.RowPitch} 小於 {MaskRowBytes}";
+                return null;
+            }
 
-            return pixelDataStream.ToArray();
+            var result = new byte[MaskBytes];
+            var source = (byte*)mapped.DataPointer;
+            for (var row = 0; row < MaskSize; row++) {
+                new ReadOnlySpan<byte>(source + (long)row * mapped.RowPitch, MaskRowBytes).CopyTo(result.AsSpan(row * MaskRowBytes));
+            }
+
+            return result;
         }
         finally {
             // 少了這一步，staging 貼圖會在還被 map 著的狀態下被釋放。
             context.UnmapSubresource(stagingTexture, 0);
         }
     }
+
+    private static bool IsFourBytesPerPixel(Format format)
+        => format is Format.R8G8B8A8_UNorm or Format.R8G8B8A8_UNorm_SRgb or Format.R8G8B8A8_Typeless
+            or Format.B8G8R8A8_UNorm or Format.B8G8R8A8_UNorm_SRgb or Format.B8G8R8A8_Typeless
+            or Format.B8G8R8X8_UNorm or Format.B8G8R8X8_UNorm_SRgb or Format.B8G8R8X8_Typeless;
 
     // IUnknown 的 vtable 前三格固定是 QueryInterface／AddRef／Release。這裡直接走 vtable 而不用
     // Marshal.AddRef／Marshal.Release，是為了不依賴執行期的內建 COM 互通開關。
@@ -434,6 +486,16 @@ public unsafe partial class MapRenderer
     }
 
     private void CleanupFogTexture(byte[] fogBytes, long generation)
+    {
+        try {
+            CleanupFogTextureCore(fogBytes, generation);
+        }
+        catch (Exception exception) {
+            Service.Log.Information(exception, "[Mappy] 霧貼圖：模糊迷霧邊緣失敗，維持未模糊的版本。");
+        }
+    }
+
+    private void CleanupFogTextureCore(byte[] fogBytes, long generation)
     {
         if (Service.Framework.IsFrameworkUnloading) return;
 

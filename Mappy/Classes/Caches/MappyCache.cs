@@ -1,4 +1,5 @@
-﻿using System.Collections.Concurrent;
+﻿using System;
+using System.Collections.Concurrent;
 using System.Threading.Tasks;
 
 namespace Mappy.Classes.Caches;
@@ -27,8 +28,19 @@ public abstract class MappyCache<T, TU> where T : notnull
             return default;
         }
 
-        Task.Run(() => internalCache[key] = LoadValue(key));
+        Task.Run(() => LoadInBackground(key));
         return internalCache[key];
+    }
+
+    // 沒人觀察的 Task：例外在這裡記一行，那個鍵維持預設值（與載入失敗前的行為相同）。
+    private void LoadInBackground(T key)
+    {
+        try {
+            internalCache[key] = LoadValue(key);
+        }
+        catch (Exception exception) {
+            Service.Log.Information(exception, $"[Mappy] {GetType().Name} 載入「{key}」失敗，維持預設值。");
+        }
     }
 
     protected abstract TU? LoadValue(T key);
