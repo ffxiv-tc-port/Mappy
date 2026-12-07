@@ -33,9 +33,11 @@ public unsafe class MapContextMenu
 
         if (!contextMenu) return;
 
-        if (ImGui.MenuItem("放置旗標")) {
-            var cursorPosition = ImGui.GetMousePosOnOpeningCurrentPopup(); // Get initial cursor position (screen relative)
+        // 任何 MenuItem 被點下都會在其內部關閉本選單（OpenPopupStack 先縮），之後再讀開選單時的滑鼠位置＝越界。
+        // 所以一進來、畫任何項目之前就抄下來，整幀都用這份。
+        var cursorPosition = ImGui.GetMousePosOnOpeningCurrentPopup(); // Get initial cursor position (screen relative)
 
+        if (ImGui.MenuItem("放置旗標")) {
             // ⚠️ 這裡刻意繼續走 AgentMap 的 Selected* 欄位（放置旗標的既有行為不變）。
             //    新功能用的是 Map 表那一份（MapCursorMath.TryGetCursorWorldPosition），原因見該檔說明。
             var scaledResult = MapCursorMath.GetCursorWorldPositionFromAgent(cursorPosition, mapDrawOffset);
@@ -52,8 +54,8 @@ public unsafe class MapContextMenu
         if (System.SystemConfig.EnableTravelToHere) {
             UiScale.Dummy(5.0f);
 
-            RefreshTravelStatesIfDue(mapDrawOffset);
-            DrawTravelToHere(mapDrawOffset);
+            RefreshTravelStatesIfDue(cursorPosition, mapDrawOffset);
+            DrawTravelToHere(cursorPosition, mapDrawOffset);
             DrawStopTravel();
         }
 
@@ -94,13 +96,13 @@ public unsafe class MapContextMenu
     /// 「移動到這裡」：插旗＋把整段前往交給 Lifestream（跨區傳送、上坐騎、飛過去都在它那邊）。
     /// 🔴 這是<b>使用者親手點下去</b>才會發生的一次性動作，沒有任何事件驅動的自動接手鏈。
     /// </summary>
-    private void DrawTravelToHere(Vector2 mapDrawOffset)
+    private void DrawTravelToHere(Vector2 cursorPosition, Vector2 mapDrawOffset)
     {
         var state = travelState;
 
         if (ImGui.MenuItem("移動到這裡", state.RowNote, false, state.CanTravel) && state.CanTravel) {
             // 快取最多晚 250 ms：真的要動之前照當下狀態重算，不照舊的那份出發。
-            var current = GetTravelState(ImGui.GetMousePosOnOpeningCurrentPopup(), mapDrawOffset);
+            var current = GetTravelState(cursorPosition, mapDrawOffset);
             if (current.CanTravel) {
                 BeginTravel(current);
             }
@@ -116,13 +118,13 @@ public unsafe class MapContextMenu
         }
     }
 
-    private void RefreshTravelStatesIfDue(Vector2 mapDrawOffset)
+    private void RefreshTravelStatesIfDue(Vector2 cursorPosition, Vector2 mapDrawOffset)
     {
         var now = Environment.TickCount64;
         if (!ImGui.IsWindowAppearing() && now < nextTravelStateRefreshAt) return;
 
         nextTravelStateRefreshAt = now + TravelStateRefreshMs;
-        travelState = GetTravelState(ImGui.GetMousePosOnOpeningCurrentPopup(), mapDrawOffset);
+        travelState = GetTravelState(cursorPosition, mapDrawOffset);
         stopTravelState = GetStopTravelState();
     }
 
