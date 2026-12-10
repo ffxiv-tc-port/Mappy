@@ -63,123 +63,131 @@ public class MapFunctionsTab : ITabItem
     {
         var configChanged = false;
 
-        ImGuiTweaks.Header("縮放選項");
-        using (ImRaii.PushIndent()) {
-            configChanged |= ImGui.Checkbox("使用線性縮放", ref System.SystemConfig.UseLinearZoom);
-            configChanged |= ImGui.Checkbox("圖示隨縮放比例調整", ref System.SystemConfig.ScaleWithZoom);
-            configChanged |= ImGui.Checkbox("文字標籤隨縮放比例調整", ref System.SystemConfig.ScaleTextWithZoom);
+        if (ImGui.CollapsingHeader("縮放選項###mappy-map-zoom")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= ImGui.Checkbox("使用線性縮放", ref System.SystemConfig.UseLinearZoom);
+                configChanged |= ImGui.Checkbox("圖示隨縮放比例調整", ref System.SystemConfig.ScaleWithZoom);
+                configChanged |= ImGui.Checkbox("文字標籤隨縮放比例調整", ref System.SystemConfig.ScaleTextWithZoom);
 
-            UiScale.Dummy(5.0f);
+                UiScale.Dummy(5.0f);
 
-            configChanged |= ImGuiTweaks.Checkbox("自動縮放", ref System.SystemConfig.AutoZoom, "依地圖大小自動設定合適的縮放比例。");
-            configChanged |= ImGui.SliderFloat("自動縮放比例", ref System.SystemConfig.AutoZoomScaleFactor, 0.20f, 1.00f);
+                configChanged |= ImGuiTweaks.Checkbox("自動縮放", ref System.SystemConfig.AutoZoom, "依地圖大小自動設定合適的縮放比例。");
+                configChanged |= ImGui.SliderFloat("自動縮放比例", ref System.SystemConfig.AutoZoomScaleFactor, 0.20f, 1.00f);
 
-            UiScale.Dummy(5.0f);
+                UiScale.Dummy(5.0f);
 
-            configChanged |= ImGui.SliderFloat("縮放速度", ref System.SystemConfig.ZoomSpeed, 0.001f, 0.500f);
-            configChanged |= ImGui.SliderFloat("圖示比例", ref System.SystemConfig.IconScale, 0.10f, 3.0f);
-        }
-
-        ImGuiTweaks.Header("開啟地圖時");
-        using (ImRaii.PushIndent()) {
-            configChanged |= ImGui.Checkbox("開啟時跟隨玩家", ref System.SystemConfig.FollowOnOpen);
-
-            UiScale.Dummy(5.0f);
-
-            DrawCenterModeRadio();
-        }
-
-        ImGuiTweaks.Header("拖曳地圖");
-        using (ImRaii.PushIndent()) {
-            configChanged |= DrawFollowReturnOptions();
-        }
-
-        ImGuiTweaks.Header("連結行為");
-        using (ImRaii.PushIndent()) {
-            configChanged |= ImGui.Checkbox("以地圖旗標為中心", ref System.SystemConfig.CenterOnFlag);
-            configChanged |= ImGui.Checkbox("以採集區域為中心", ref System.SystemConfig.CenterOnGathering);
-            configChanged |= ImGui.Checkbox("以任務為中心", ref System.SystemConfig.CenterOnQuest);
-        }
-
-        ImGuiTweaks.Header("其他選項");
-        using (ImRaii.PushIndent()) {
-            configChanged |= ImGui.Checkbox("顯示其他工具提示", ref System.SystemConfig.ShowMiscTooltips);
-            configChanged |= ImGui.Checkbox("置中後鎖定地圖", ref System.SystemConfig.LockCenterOnMap);
-            configChanged |= ImGui.Checkbox("顯示其他玩家", ref System.SystemConfig.ShowPlayers);
-            configChanged |= ImGui.Checkbox("地圖出現時不取得焦點", ref System.SystemConfig.NoFocusOnAppear);
-
-            UiScale.Dummy(5.0f);
-
-            configChanged |= ImGui.Checkbox("顯示文字標籤", ref System.SystemConfig.ShowTextLabels);
-            configChanged |= ImGui.DragFloat("大型標籤比例", ref System.SystemConfig.LargeAreaTextScale, 0.01f, 1.0f, 4.0f);
-            configChanged |= ImGui.DragFloat("小型標籤比例", ref System.SystemConfig.SmallAreaTextScale, 0.01f, 0.5f, 3.0f);
-
-            UiScale.Dummy(5.0f);
-
-            configChanged |= ImGui.Checkbox("顯示戰爭迷霧", ref System.SystemConfig.ShowFogOfWar);
-
-            UiScale.Dummy(5.0f);
-
-            configChanged |= ImGuiTweaks.Checkbox("顯示小地圖標記", ref System.SystemConfig.ShowMiniMapMarkers,
-                "遊戲另外有一份只給小地圖用的標記，其他插件（例如 EurekaHelper）也會往裡面寫。\n" +
-                "開啟後這些標記也會畫到大地圖上，與大地圖既有標記重覆的會自動去除。");
-
-            UiScale.Dummy(5.0f);
-
-            configChanged |= ImGuiTweaks.Checkbox("地圖右鍵「移動到這裡」", ref System.SystemConfig.EnableTravelToHere,
-                "在地圖上按右鍵時多出「移動到這裡」與「停止移動」兩個項目。\n" +
-                "跨區時會自動傳送到最近的乙太之光，再由 vnavmesh 走過去。\n" +
-                "需要 Lifestream 與 vnavmesh 兩個插件；缺哪個會在選單上直接寫出來。");
-
-            using (ImRaii.Disabled(!System.SystemConfig.EnableTravelToHere)) {
-                using (ImRaii.PushIndent()) {
-                    configChanged |= MappyGuiTweaks.Checkbox("移動時使用飛行坐騎", ref System.SystemConfig.TravelUseFlying,
-                        "允許 Lifestream 上坐騎飛過去。\n" +
-                        "不能飛的區域（或風脈泉還沒集滿）會自動改成用走的。");
-                }
+                configChanged |= ImGui.SliderFloat("縮放速度", ref System.SystemConfig.ZoomSpeed, 0.001f, 0.500f);
+                configChanged |= ImGui.SliderFloat("圖示比例", ref System.SystemConfig.IconScale, 0.10f, 3.0f);
             }
-
-            UiScale.Dummy(5.0f);
-
-            configChanged |= ImGui.Checkbox("偵錯模式", ref System.SystemConfig.DebugMode);
         }
 
-        ImGuiTweaks.Header("工具提示");
-        using (ImRaii.PushIndent()) {
-            configChanged |= ImGui.DragFloat("字體大小##tooltip", ref System.SystemConfig.TooltipTextScale, 0.01f, 0.50f, 3.00f);
-            configChanged |= ImGui.DragFloat("不透明度##tooltip", ref System.SystemConfig.TooltipOpacity, 0.01f, 0.05f, 1.00f);
+        if (ImGui.CollapsingHeader("開啟地圖時###mappy-map-open")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= ImGui.Checkbox("開啟時跟隨玩家", ref System.SystemConfig.FollowOnOpen);
 
-            UiScale.Dummy(5.0f);
-            configChanged |= ImGuiTweaks.Checkbox("跟隨地圖淡化", ref System.SystemConfig.TooltipFollowsMapFade,
-                "工具提示畫在地圖視窗裡面，地圖淡化時它也會跟著一起變淡。\n" +
-                "關閉這個選項之後，工具提示只依照上面的「不透明度」顯示，不受地圖淡化影響。");
+                UiScale.Dummy(5.0f);
 
-            UiScale.Dummy(5.0f);
-            configChanged |= ImGuiTweaks.ColorEditWithDefault("說明文字顏色", ref System.SystemConfig.TooltipSecondaryTextColor, KnownColor.LightGray.Vector());
-            ImGuiComponents.HelpMarker("滑鼠移到地圖標記上時，提示框第一行名稱以下的文字（例如 F.A.T.E. 的剩餘時間與進度）。");
+                DrawCenterModeRadio();
+            }
         }
 
-        ImGuiTweaks.Header("工具列");
-        using (ImRaii.PushIndent()) {
-            configChanged |= DrawChromeStyleRadio();
-
-            UiScale.Dummy(5.0f);
-            configChanged |= ImGui.Checkbox("永遠顯示", ref System.SystemConfig.AlwaysShowToolbar);
-            configChanged |= ImGui.Checkbox("滑鼠指向時顯示", ref System.SystemConfig.ShowToolbarOnHover);
-
-            UiScale.Dummy(5.0f);
-            configChanged |= ClassicOnlyDragFloat("不透明度##toolbar", ref System.SystemConfig.ToolbarFade);
+        if (ImGui.CollapsingHeader("拖曳地圖###mappy-map-drag")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= DrawFollowReturnOptions();
+            }
         }
 
-        ImGuiTweaks.Header("座標");
-        using (ImRaii.PushIndent()) {
-            configChanged |= ImGui.Checkbox("顯示座標列", ref System.SystemConfig.ShowCoordinateBar);
+        if (ImGui.CollapsingHeader("連結行為###mappy-map-link")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= ImGui.Checkbox("以地圖旗標為中心", ref System.SystemConfig.CenterOnFlag);
+                configChanged |= ImGui.Checkbox("以採集區域為中心", ref System.SystemConfig.CenterOnGathering);
+                configChanged |= ImGui.Checkbox("以任務為中心", ref System.SystemConfig.CenterOnQuest);
+            }
+        }
 
-            UiScale.Dummy(5.0f);
-            configChanged |= ImGuiTweaks.ColorEditWithDefault("文字顏色", ref System.SystemConfig.CoordinateTextColor, KnownColor.White.Vector());
+        if (ImGui.CollapsingHeader("其他選項###mappy-map-misc")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= ImGui.Checkbox("顯示其他工具提示", ref System.SystemConfig.ShowMiscTooltips);
+                configChanged |= ImGui.Checkbox("置中後鎖定地圖", ref System.SystemConfig.LockCenterOnMap);
+                configChanged |= ImGui.Checkbox("顯示其他玩家", ref System.SystemConfig.ShowPlayers);
+                configChanged |= ImGui.Checkbox("地圖出現時不取得焦點", ref System.SystemConfig.NoFocusOnAppear);
 
-            UiScale.Dummy(5.0f);
-            configChanged |= ClassicOnlyDragFloat("不透明度##coordinatebar", ref System.SystemConfig.CoordinateBarFade);
+                UiScale.Dummy(5.0f);
+
+                configChanged |= ImGui.Checkbox("顯示文字標籤", ref System.SystemConfig.ShowTextLabels);
+                configChanged |= ImGui.DragFloat("大型標籤比例", ref System.SystemConfig.LargeAreaTextScale, 0.01f, 1.0f, 4.0f);
+                configChanged |= ImGui.DragFloat("小型標籤比例", ref System.SystemConfig.SmallAreaTextScale, 0.01f, 0.5f, 3.0f);
+
+                UiScale.Dummy(5.0f);
+
+                configChanged |= ImGui.Checkbox("顯示戰爭迷霧", ref System.SystemConfig.ShowFogOfWar);
+
+                UiScale.Dummy(5.0f);
+
+                configChanged |= ImGuiTweaks.Checkbox("顯示小地圖標記", ref System.SystemConfig.ShowMiniMapMarkers,
+                    "遊戲另外有一份只給小地圖用的標記，其他插件（例如 EurekaHelper）也會往裡面寫。\n" +
+                    "開啟後這些標記也會畫到大地圖上，與大地圖既有標記重覆的會自動去除。");
+
+                UiScale.Dummy(5.0f);
+
+                configChanged |= ImGuiTweaks.Checkbox("地圖右鍵「移動到這裡」", ref System.SystemConfig.EnableTravelToHere,
+                    "在地圖上按右鍵時多出「移動到這裡」與「停止移動」兩個項目。\n" +
+                    "跨區時會自動傳送到最近的乙太之光，再由 vnavmesh 走過去。\n" +
+                    "需要 Lifestream 與 vnavmesh 兩個插件；缺哪個會在選單上直接寫出來。");
+
+                using (ImRaii.Disabled(!System.SystemConfig.EnableTravelToHere)) {
+                    using (ImRaii.PushIndent()) {
+                        configChanged |= MappyGuiTweaks.Checkbox("移動時使用飛行坐騎", ref System.SystemConfig.TravelUseFlying,
+                            "允許 Lifestream 上坐騎飛過去。\n" +
+                            "不能飛的區域（或風脈泉還沒集滿）會自動改成用走的。");
+                    }
+                }
+
+                UiScale.Dummy(5.0f);
+
+                configChanged |= ImGui.Checkbox("偵錯模式", ref System.SystemConfig.DebugMode);
+            }
+        }
+
+        if (ImGui.CollapsingHeader("工具提示###mappy-map-tooltip")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= ImGui.DragFloat("字體大小##tooltip", ref System.SystemConfig.TooltipTextScale, 0.01f, 0.50f, 3.00f);
+                configChanged |= ImGui.DragFloat("不透明度##tooltip", ref System.SystemConfig.TooltipOpacity, 0.01f, 0.05f, 1.00f);
+
+                UiScale.Dummy(5.0f);
+                configChanged |= ImGuiTweaks.Checkbox("跟隨地圖淡化", ref System.SystemConfig.TooltipFollowsMapFade,
+                    "工具提示畫在地圖視窗裡面，地圖淡化時它也會跟著一起變淡。\n" +
+                    "關閉這個選項之後，工具提示只依照上面的「不透明度」顯示，不受地圖淡化影響。");
+
+                UiScale.Dummy(5.0f);
+                configChanged |= ImGuiTweaks.ColorEditWithDefault("說明文字顏色", ref System.SystemConfig.TooltipSecondaryTextColor, KnownColor.LightGray.Vector());
+                ImGuiComponents.HelpMarker("滑鼠移到地圖標記上時，提示框第一行名稱以下的文字（例如 F.A.T.E. 的剩餘時間與進度）。");
+            }
+        }
+
+        if (ImGui.CollapsingHeader("工具列###mappy-map-toolbar")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= DrawChromeStyleRadio();
+
+                UiScale.Dummy(5.0f);
+                configChanged |= ImGui.Checkbox("永遠顯示", ref System.SystemConfig.AlwaysShowToolbar);
+                configChanged |= ImGui.Checkbox("滑鼠指向時顯示", ref System.SystemConfig.ShowToolbarOnHover);
+
+                UiScale.Dummy(5.0f);
+                configChanged |= ClassicOnlyDragFloat("不透明度##toolbar", ref System.SystemConfig.ToolbarFade);
+            }
+        }
+
+        if (ImGui.CollapsingHeader("座標###mappy-map-coords")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= ImGui.Checkbox("顯示座標列", ref System.SystemConfig.ShowCoordinateBar);
+
+                UiScale.Dummy(5.0f);
+                configChanged |= ImGuiTweaks.ColorEditWithDefault("文字顏色", ref System.SystemConfig.CoordinateTextColor, KnownColor.White.Vector());
+
+                UiScale.Dummy(5.0f);
+                configChanged |= ClassicOnlyDragFloat("不透明度##coordinatebar", ref System.SystemConfig.CoordinateBarFade);
+            }
         }
 
         if (configChanged) {
@@ -289,91 +297,97 @@ public class StyleOptionsTab : ITabItem
     {
         var configChanged = false;
 
-        ImGuiTweaks.Header("視窗選項");
-        using (ImRaii.PushIndent()) {
-            configChanged |= ImGui.Checkbox("保持開啟", ref System.SystemConfig.KeepOpen);
-            configChanged |= ImGui.Checkbox("鎖定視窗位置", ref System.SystemConfig.LockWindow);
-            configChanged |= ImGui.Checkbox("隱藏視窗邊框", ref System.SystemConfig.HideWindowFrame);
-            configChanged |= ImGui.Checkbox("隱藏視窗背景", ref System.SystemConfig.HideWindowBackground);
-            configChanged |= ImGui.Checkbox("允許按住 Shift 拖曳視窗邊框", ref System.SystemConfig.EnableShiftDragMove);
-        }
-
-        ImGuiTweaks.Header("視窗隱藏條件");
-        using (ImRaii.PushIndent()) {
-            configChanged |= ImGui.Checkbox("隨遊戲介面隱藏", ref System.SystemConfig.HideWithGameGui);
-            configChanged |= ImGui.Checkbox("切換區域時隱藏", ref System.SystemConfig.HideBetweenAreas);
-            configChanged |= ImGui.Checkbox("戰鬥中隱藏", ref System.SystemConfig.HideInCombat);
-
-            UiScale.Dummy(5.0f);
-
-            if (ImGuiTweaks.Checkbox("PvP 中允許開啟地圖", ref System.SystemConfig.AllowInPvP,
-                    "原版行為是在 PvP 區域（紛爭前線、機工樂園、水晶衝突等）強制關閉 Mappy，改用遊戲原生地圖。\n" +
-                    "開啟本選項後 Mappy 在 PvP 中照常運作。\n" +
-                    "副本／任務中本來就沒有限制，不受此選項影響。")) {
-                configChanged = true;
-                System.IntegrationsController.ApplyPvPPolicy();
+        if (ImGui.CollapsingHeader("視窗選項###mappy-style-window")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= ImGui.Checkbox("保持開啟", ref System.SystemConfig.KeepOpen);
+                configChanged |= ImGui.Checkbox("鎖定視窗位置", ref System.SystemConfig.LockWindow);
+                configChanged |= ImGui.Checkbox("隱藏視窗邊框", ref System.SystemConfig.HideWindowFrame);
+                configChanged |= ImGui.Checkbox("隱藏視窗背景", ref System.SystemConfig.HideWindowBackground);
+                configChanged |= ImGui.Checkbox("允許按住 Shift 拖曳視窗邊框", ref System.SystemConfig.EnableShiftDragMove);
             }
         }
 
-        ImGuiTweaks.Header("視窗標題");
-        using (ImRaii.PushIndent()) {
-            configChanged |= ImGui.Checkbox("顯示地區文字", ref System.SystemConfig.ShowRegionLabel);
-            configChanged |= ImGui.Checkbox("顯示地圖文字", ref System.SystemConfig.ShowMapLabel);
-            configChanged |= ImGui.Checkbox("顯示區域文字", ref System.SystemConfig.ShowAreaLabel);
-            configChanged |= ImGui.Checkbox("顯示子區域文字", ref System.SystemConfig.ShowSubAreaLabel);
+        if (ImGui.CollapsingHeader("視窗隱藏條件###mappy-style-hide")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= ImGui.Checkbox("隨遊戲介面隱藏", ref System.SystemConfig.HideWithGameGui);
+                configChanged |= ImGui.Checkbox("切換區域時隱藏", ref System.SystemConfig.HideBetweenAreas);
+                configChanged |= ImGui.Checkbox("戰鬥中隱藏", ref System.SystemConfig.HideInCombat);
 
-            UiScale.Dummy(5.0f);
-            configChanged |= ImGuiTweaks.Checkbox("隱藏邊框時在左上角顯示地點卡", ref System.SystemConfig.ShowLocationCard,
-                "「隱藏視窗邊框」開著時沒有標題列，地點完全看不到；這張小卡補上（顯示哪幾層照上面四個勾選）。\n" +
-                "有邊框時標題列已經寫了，不畫。");
-        }
+                UiScale.Dummy(5.0f);
 
-        ImGuiTweaks.Header("視窗位置");
-        using (ImRaii.PushIndent()) {
-            configChanged |= ImGui.DragFloat2("視窗座標", ref System.SystemConfig.WindowPosition);
-            configChanged |= ImGui.DragFloat2("視窗大小", ref System.SystemConfig.WindowSize);
-        }
-
-        ImGuiTweaks.Header("淡化選項");
-        using (ImRaii.PushIndent()) {
-            using (var columns = ImRaii.Table("fade_options_toggles", 2)) {
-                if (!columns) return;
-
-                var value = System.SystemConfig.FadeMode;
-                ImGui.TableNextColumn();
-
-                for (var index = 0; index < FadeModes.Length; index++) {
-                    var enumValue = FadeModes[index];
-                    var isFlagSet = value.HasFlag(enumValue);
-                    if (ImGuiComponents.ToggleButton(FadeModeIds[index], ref isFlagSet)) {
-                        var sourceValue = (int)value;
-                        var targetValue = (int)enumValue;
-
-                        if (value.HasFlag(enumValue)) {
-                            System.SystemConfig.FadeMode = (FadeMode)(sourceValue & ~targetValue);
-                        }
-                        else {
-                            System.SystemConfig.FadeMode = (FadeMode)(sourceValue | targetValue);
-                        }
-
-                        configChanged = true;
-                    }
-
-                    ImGui.SameLine();
-                    ImGui.TextUnformatted(enumValue.GetDescription());
-
-                    ImGui.TableNextColumn();
+                if (ImGuiTweaks.Checkbox("PvP 中允許開啟地圖", ref System.SystemConfig.AllowInPvP,
+                        "原版行為是在 PvP 區域（紛爭前線、機工樂園、水晶衝突等）強制關閉 Mappy，改用遊戲原生地圖。\n" +
+                        "開啟本選項後 Mappy 在 PvP 中照常運作。\n" +
+                        "副本／任務中本來就沒有限制，不受此選項影響。")) {
+                    configChanged = true;
+                    System.IntegrationsController.ApplyPvPPolicy();
                 }
             }
-
-            configChanged |= ImGui.DragFloat("淡化後不透明度", ref System.SystemConfig.FadePercent, 0.01f, 0.05f, 1.0f);
         }
 
-        ImGuiTweaks.Header("區域外觀");
-        using (ImRaii.PushIndent()) {
-            configChanged |= ImGuiTweaks.ColorEditWithDefault("區域顏色", ref System.SystemConfig.AreaColor, KnownColor.CornflowerBlue.Vector() with { W = 0.33f });
-            configChanged |= ImGuiTweaks.ColorEditWithDefault("區域外框顏色", ref System.SystemConfig.AreaOutlineColor,
-                KnownColor.CornflowerBlue.Vector() with { W = 0.30f });
+        if (ImGui.CollapsingHeader("視窗標題###mappy-style-title")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= ImGui.Checkbox("顯示地區文字", ref System.SystemConfig.ShowRegionLabel);
+                configChanged |= ImGui.Checkbox("顯示地圖文字", ref System.SystemConfig.ShowMapLabel);
+                configChanged |= ImGui.Checkbox("顯示區域文字", ref System.SystemConfig.ShowAreaLabel);
+                configChanged |= ImGui.Checkbox("顯示子區域文字", ref System.SystemConfig.ShowSubAreaLabel);
+
+                UiScale.Dummy(5.0f);
+                configChanged |= ImGuiTweaks.Checkbox("隱藏邊框時在左上角顯示地點卡", ref System.SystemConfig.ShowLocationCard,
+                    "「隱藏視窗邊框」開著時沒有標題列，地點完全看不到；這張小卡補上（顯示哪幾層照上面四個勾選）。\n" +
+                    "有邊框時標題列已經寫了，不畫。");
+            }
+        }
+
+        if (ImGui.CollapsingHeader("視窗位置###mappy-style-position")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= ImGui.DragFloat2("視窗座標", ref System.SystemConfig.WindowPosition);
+                configChanged |= ImGui.DragFloat2("視窗大小", ref System.SystemConfig.WindowSize);
+            }
+        }
+
+        if (ImGui.CollapsingHeader("淡化選項###mappy-style-fade")) {
+            using (ImRaii.PushIndent()) {
+                using (var columns = ImRaii.Table("fade_options_toggles", 2)) {
+                    if (!columns) return;
+
+                    var value = System.SystemConfig.FadeMode;
+                    ImGui.TableNextColumn();
+
+                    for (var index = 0; index < FadeModes.Length; index++) {
+                        var enumValue = FadeModes[index];
+                        var isFlagSet = value.HasFlag(enumValue);
+                        if (ImGuiComponents.ToggleButton(FadeModeIds[index], ref isFlagSet)) {
+                            var sourceValue = (int)value;
+                            var targetValue = (int)enumValue;
+
+                            if (value.HasFlag(enumValue)) {
+                                System.SystemConfig.FadeMode = (FadeMode)(sourceValue & ~targetValue);
+                            }
+                            else {
+                                System.SystemConfig.FadeMode = (FadeMode)(sourceValue | targetValue);
+                            }
+
+                            configChanged = true;
+                        }
+
+                        ImGui.SameLine();
+                        ImGui.TextUnformatted(enumValue.GetDescription());
+
+                        ImGui.TableNextColumn();
+                    }
+                }
+
+                configChanged |= ImGui.DragFloat("淡化後不透明度", ref System.SystemConfig.FadePercent, 0.01f, 0.05f, 1.0f);
+            }
+        }
+
+        if (ImGui.CollapsingHeader("區域外觀###mappy-style-area")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= ImGuiTweaks.ColorEditWithDefault("區域顏色", ref System.SystemConfig.AreaColor, KnownColor.CornflowerBlue.Vector() with { W = 0.33f });
+                configChanged |= ImGuiTweaks.ColorEditWithDefault("區域外框顏色", ref System.SystemConfig.AreaOutlineColor,
+                    KnownColor.CornflowerBlue.Vector() with { W = 0.30f });
+            }
         }
 
         if (configChanged) {
@@ -398,57 +412,61 @@ public class PlayerOptionsTab : ITabItem
     {
         var configChanged = false;
 
-        ImGuiTweaks.Header("方向錐選項");
-        using (ImRaii.PushIndent()) {
-            configChanged |= ImGui.Checkbox("縮放玩家方向錐", ref System.SystemConfig.ScalePlayerCone);
+        if (ImGui.CollapsingHeader("方向錐選項###mappy-player-cone")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= ImGui.Checkbox("縮放玩家方向錐", ref System.SystemConfig.ScalePlayerCone);
 
-            UiScale.Dummy(5.0f);
-            configChanged |= ImGui.DragFloat("方向錐大小", ref System.SystemConfig.ConeSize, 0.25f);
+                UiScale.Dummy(5.0f);
+                configChanged |= ImGui.DragFloat("方向錐大小", ref System.SystemConfig.ConeSize, 0.25f);
 
-            UiScale.Dummy(5.0f);
-            configChanged |= ImGuiTweaks.ColorEditWithDefault("方向錐顏色", ref System.SystemConfig.PlayerConeColor, KnownColor.CornflowerBlue.Vector() with { W = 0.33f });
-            configChanged |= ImGuiTweaks.ColorEditWithDefault("方向錐外框顏色", ref System.SystemConfig.PlayerConeOutlineColor,
-                KnownColor.CornflowerBlue.Vector() with { W = 1.00f });
+                UiScale.Dummy(5.0f);
+                configChanged |= ImGuiTweaks.ColorEditWithDefault("方向錐顏色", ref System.SystemConfig.PlayerConeColor, KnownColor.CornflowerBlue.Vector() with { W = 0.33f });
+                configChanged |= ImGuiTweaks.ColorEditWithDefault("方向錐外框顏色", ref System.SystemConfig.PlayerConeOutlineColor,
+                    KnownColor.CornflowerBlue.Vector() with { W = 1.00f });
+            }
         }
 
-        ImGuiTweaks.Header("雷達選項");
-        using (ImRaii.PushIndent()) {
-            configChanged |= ImGui.Checkbox("顯示雷達範圍", ref System.SystemConfig.ShowRadar);
-            configChanged |= ImGui.Checkbox("任務中顯示", ref System.SystemConfig.ShowRadarInDuties);
+        if (ImGui.CollapsingHeader("雷達選項###mappy-player-radar")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= ImGui.Checkbox("顯示雷達範圍", ref System.SystemConfig.ShowRadar);
+                configChanged |= ImGui.Checkbox("任務中顯示", ref System.SystemConfig.ShowRadarInDuties);
 
-            UiScale.Dummy(5.0f);
+                UiScale.Dummy(5.0f);
 
-            configChanged |= ImGuiTweaks.ColorEditWithDefault("雷達區域顏色", ref System.SystemConfig.RadarColor, KnownColor.Gray.Vector() with { W = 0.10f });
-            configChanged |= ImGuiTweaks.ColorEditWithDefault("雷達外框顏色", ref System.SystemConfig.RadarOutlineColor, KnownColor.Gray.Vector() with { W = 0.30f });
+                configChanged |= ImGuiTweaks.ColorEditWithDefault("雷達區域顏色", ref System.SystemConfig.RadarColor, KnownColor.Gray.Vector() with { W = 0.10f });
+                configChanged |= ImGuiTweaks.ColorEditWithDefault("雷達外框顏色", ref System.SystemConfig.RadarOutlineColor, KnownColor.Gray.Vector() with { W = 0.30f });
+            }
         }
 
-        ImGuiTweaks.Header("玩家圖示選項");
-        using (ImRaii.PushIndent()) {
-            configChanged |= ImGui.Checkbox("顯示玩家圖示", ref System.SystemConfig.ShowPlayerIcon);
+        if (ImGui.CollapsingHeader("玩家圖示選項###mappy-player-icon")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= ImGui.Checkbox("顯示玩家圖示", ref System.SystemConfig.ShowPlayerIcon);
 
-            UiScale.Dummy(5.0f);
-            configChanged |= ImGui.DragFloat("玩家圖示大小", ref System.SystemConfig.PlayerIconScale, 0.05f);
+                UiScale.Dummy(5.0f);
+                configChanged |= ImGui.DragFloat("玩家圖示大小", ref System.SystemConfig.PlayerIconScale, 0.05f);
+            }
         }
 
-        ImGuiTweaks.Header("好友與部隊標示");
-        using (ImRaii.PushIndent()) {
-            configChanged |= ImGuiTweaks.Checkbox("標示好友與同部隊成員", ref System.SystemConfig.ShowSocialMarkers,
-                "在其他玩家的圖示底下墊一個色點。\n" +
-                "小隊與團隊成員不受此選項影響，它們一直都是用另外的圖示顯示。");
+        if (ImGui.CollapsingHeader("好友與部隊標示###mappy-player-social")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= ImGuiTweaks.Checkbox("標示好友與同部隊成員", ref System.SystemConfig.ShowSocialMarkers,
+                    "在其他玩家的圖示底下墊一個色點。\n" +
+                    "小隊與團隊成員不受此選項影響，它們一直都是用另外的圖示顯示。");
 
-            UiScale.Dummy(5.0f);
+                UiScale.Dummy(5.0f);
 
-            configChanged |= ImGuiTweaks.ColorEditWithDefault("好友顏色", ref System.SystemConfig.FriendMarkerColor,
-                KnownColor.Gold.Vector() with { W = 0.85f });
-            configChanged |= ImGuiTweaks.ColorEditWithDefault("同部隊顏色", ref System.SystemConfig.FreeCompanyMarkerColor,
-                KnownColor.MediumSeaGreen.Vector() with { W = 0.85f });
-            configChanged |= ImGuiTweaks.ColorEditWithDefault("一般玩家顏色", ref System.SystemConfig.OtherPlayerMarkerColor,
-                KnownColor.Gray.Vector() with { W = 0.25f });
-            configChanged |= ImGuiTweaks.ColorEditWithDefault("色點外框顏色", ref System.SystemConfig.SocialMarkerOutlineColor,
-                KnownColor.Black.Vector() with { W = 0.60f });
+                configChanged |= ImGuiTweaks.ColorEditWithDefault("好友顏色", ref System.SystemConfig.FriendMarkerColor,
+                    KnownColor.Gold.Vector() with { W = 0.85f });
+                configChanged |= ImGuiTweaks.ColorEditWithDefault("同部隊顏色", ref System.SystemConfig.FreeCompanyMarkerColor,
+                    KnownColor.MediumSeaGreen.Vector() with { W = 0.85f });
+                configChanged |= ImGuiTweaks.ColorEditWithDefault("一般玩家顏色", ref System.SystemConfig.OtherPlayerMarkerColor,
+                    KnownColor.Gray.Vector() with { W = 0.25f });
+                configChanged |= ImGuiTweaks.ColorEditWithDefault("色點外框顏色", ref System.SystemConfig.SocialMarkerOutlineColor,
+                    KnownColor.Black.Vector() with { W = 0.60f });
 
-            UiScale.Dummy(5.0f);
-            configChanged |= ImGui.DragFloat("色點大小", ref System.SystemConfig.SocialMarkerRadius, 0.1f, 2.0f, 30.0f);
+                UiScale.Dummy(5.0f);
+                configChanged |= ImGui.DragFloat("色點大小", ref System.SystemConfig.SocialMarkerRadius, 0.1f, 2.0f, 30.0f);
+            }
         }
 
         if (configChanged) {
