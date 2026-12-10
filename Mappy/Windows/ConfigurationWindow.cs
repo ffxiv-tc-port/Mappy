@@ -447,9 +447,9 @@ public class PlayerOptionsTab : ITabItem
             }
         }
 
-        if (ImGui.CollapsingHeader("好友與部隊標示###mappy-player-social")) {
+        if (ImGui.CollapsingHeader("好友與公會標示###mappy-player-social")) {
             using (ImRaii.PushIndent()) {
-                configChanged |= ImGuiTweaks.Checkbox("標示好友與同部隊成員", ref System.SystemConfig.ShowSocialMarkers,
+                configChanged |= ImGuiTweaks.Checkbox("標示好友與同公會成員", ref System.SystemConfig.ShowSocialMarkers,
                     "在其他玩家的圖示底下墊一個色點。\n" +
                     "小隊與團隊成員不受此選項影響，它們一直都是用另外的圖示顯示。");
 
@@ -457,7 +457,7 @@ public class PlayerOptionsTab : ITabItem
 
                 configChanged |= ImGuiTweaks.ColorEditWithDefault("好友顏色", ref System.SystemConfig.FriendMarkerColor,
                     KnownColor.Gold.Vector() with { W = 0.85f });
-                configChanged |= ImGuiTweaks.ColorEditWithDefault("同部隊顏色", ref System.SystemConfig.FreeCompanyMarkerColor,
+                configChanged |= ImGuiTweaks.ColorEditWithDefault("同公會顏色", ref System.SystemConfig.FreeCompanyMarkerColor,
                     KnownColor.MediumSeaGreen.Vector() with { W = 0.85f });
                 configChanged |= ImGuiTweaks.ColorEditWithDefault("一般玩家顏色", ref System.SystemConfig.OtherPlayerMarkerColor,
                     KnownColor.Gray.Vector() with { W = 0.25f });
