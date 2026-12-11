@@ -295,7 +295,7 @@ public class StyleOptionsTab : ITabItem
     private const string MapStyleHelp =
         "深色：底圖轉成黑灰（配色同 BMR 深層迷宮雷達），沒探索過的地方是黑的、看過才亮；其他插件放上來的路線與標記會自動提亮，其他玩家的色點也會加深。\n" +
         "陸地是從遊戲地圖的懸崖陰影自動判斷的，少數地圖可能判不準；印在圖上的地名、箭頭會淡淡留著。\n" +
-        "海、湖、河畫成藍灰：遊戲地圖畫成綠色的水面會自動辨識，水裡較亮的是淺水與海底高處；少數地圖會把淡綠的草地也當成水。\n" +
+        "海、湖、河畫成藍灰：遊戲地圖畫成綠色的水面會自動辨識，水裡較亮的是淺水與海底高處；少數地圖會把淡綠的草地也當成水。不想要可以關掉下面的「把海、湖、河畫成藍灰」。\n" +
         "官方：與遊戲地圖相同的羊皮紙畫法。\n" +
         "切換後底圖會重新產生一次。";
 
@@ -308,6 +308,11 @@ public class StyleOptionsTab : ITabItem
 
     private const string NavTerrainRebuildHelp =
         "清掉目前所在地圖已累積的地形與快取，下一次開地圖時從你站的位置重新建。地形缺一大塊或位置不對時用。";
+
+    private const string WaterHelp =
+        "開著時，深色風格把海、湖、河畫成藍灰：遊戲地圖畫成綠色的水面會自動辨識，水裡較亮的是淺水與海底高處。\n" +
+        "只畫在能游泳的開放區域（主城、野外、住宅區、無名島）；迷宮挑戰、討伐戰、大型任務、深層迷宮等副本內容一律不畫。\n" +
+        "關掉時完全不畫水，和加入這個功能之前一樣。";
 
     public string Name => "外觀";
 
@@ -322,6 +327,7 @@ public class StyleOptionsTab : ITabItem
                 configChanged |= DrawMapStyleRadio();
 
                 using (ImRaii.Disabled(System.SystemConfig.MapStyle is not MapStyle.Dark)) {
+                    configChanged |= MappyGuiTweaks.Checkbox("把海、湖、河畫成藍灰", ref System.SystemConfig.DarkStyleWater, WaterHelp);
                     configChanged |= MappyGuiTweaks.Checkbox("地形：用 vnavmesh 導航網格（只用於目前所在的地圖）", ref System.SystemConfig.UseNavmeshTerrain, NavTerrainHelp);
 
                     if (ImGui.Button("重建地形")) System.MapRenderer.RebuildNavTerrain();

@@ -49,18 +49,19 @@ public static class MapDarkStyle
     /// </summary>
     /// <param name="foreground">地圖前景（<c>_m.tex</c>）。</param>
     /// <param name="foregroundOnly">這張地圖沒有獨立底紋（<c>m_m.tex</c>），前景自帶羊皮紙。</param>
-    public static byte[]? TryConvertBc1(TexFile foreground, bool foregroundOnly, out DarkStyleInfo info)
+    /// <param name="detectWater">為 false 時完全不判水，輸出與加水之前逐位元組相同。</param>
+    public static byte[]? TryConvertBc1(TexFile foreground, bool foregroundOnly, bool detectWater, out DarkStyleInfo info)
     {
         info = default;
         var rgba = MapTextureBlend.TryDecodeBc1(foreground);
         if (rgba is null) return null;
 
-        info = ConvertInPlace(rgba, foregroundOnly);
+        info = ConvertInPlace(rgba, foregroundOnly, detectWater);
         return rgba;
     }
 
     /// <summary>把解碼好的 2048×2048 RGBA 就地轉成深色風格。</summary>
-    public static DarkStyleInfo ConvertInPlace(byte[] rgba, bool foregroundOnly)
+    public static DarkStyleInfo ConvertInPlace(byte[] rgba, bool foregroundOnly, bool detectWater = true)
     {
         if (rgba.Length != Size * Size * 4) throw new ArgumentException("需要 2048×2048 RGBA", nameof(rgba));
 
@@ -74,7 +75,7 @@ public static class MapDarkStyle
 
         if (opaque == 0) return default;
 
-        var water = MapWaterMask.Detect(rgba);
+        var water = detectWater ? MapWaterMask.Detect(rgba) : null;
         var paper = ArgMax(histogram);
         var wall = new byte[Grid * Grid];
         var cellLuma = new byte[Grid * Grid];

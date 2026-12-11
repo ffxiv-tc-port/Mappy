@@ -45,6 +45,7 @@ public unsafe partial class MapRenderer
     private NavBitmap? navTerrainBitmap;
     private MapWaterMask? navTerrainWater;
     private bool navTerrainWaterLoaded;
+    private bool navTerrainWaterSetting = true;
     private IDalamudTextureWrap? navTerrainTexture;
     private bool navTerrainCacheTried;
     private readonly List<Vector3> navTerrainSeeds = [];
@@ -80,7 +81,8 @@ public unsafe partial class MapRenderer
         Failed,
     }
 
-    private readonly record struct NavTerrainKey(uint Territory, uint MapId, float PixelSize)
+    // Water＝這張圖要不要畫水（設定＋區域規則）；不進檔名，快取的點陣與水無關。
+    private readonly record struct NavTerrainKey(uint Territory, uint MapId, float PixelSize, bool Water)
     {
         public string FileStem(string gameVersion) => string.Create(CultureInfo.InvariantCulture, $"t{Territory}_m{MapId}_p{PixelSize:R}_{gameVersion}");
     }
@@ -127,6 +129,12 @@ public unsafe partial class MapRenderer
             return;
         }
 
+        // 切了畫水的開關就立刻重查，不等下一輪檢查。
+        if (navTerrainWaterSetting != System.SystemConfig.DarkStyleWater) {
+            navTerrainWaterSetting = System.SystemConfig.DarkStyleWater;
+            navTerrainNextCheck = 0;
+        }
+
         var now = Stopwatch.GetTimestamp();
         if (now < navTerrainNextCheck) return;
 
@@ -154,7 +162,7 @@ public unsafe partial class MapRenderer
             return;
         }
 
-        var key = new NavTerrainKey(territory, agent->CurrentMapId, pixel);
+        var key = new NavTerrainKey(territory, agent->CurrentMapId, pixel, WaterAllowedForMap(agent->CurrentMapId));
         if (navTerrainKey != key) ResetNavTerrain(key);
         if (Volatile.Read(ref navTerrainBusy) != 0) return;
 
@@ -223,7 +231,7 @@ public unsafe partial class MapRenderer
 
     private NavTerrainRequest CreateNavTerrainRequest(AgentMap* agent, NavTerrainKey key, MapTexelTransform transform, Vector3 position)
         => new(Volatile.Read(ref navTerrainGeneration), key, transform, position, navTerrainBitmap, NavTerrainCacheDirectory(), navTerrainGameVersion,
-            mapPathCache.Update(agent->SelectedMapPath.AsSpan()).TexPath, navTerrainWaterLoaded, navTerrainWater);
+            mapPathCache.Update(agent->SelectedMapPath.AsSpan()).TexPath, !key.Water || navTerrainWaterLoaded, key.Water ? navTerrainWater : null);
 
     private void ResetNavTerrain(NavTerrainKey? key)
     {

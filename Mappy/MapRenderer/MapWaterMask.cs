@@ -60,6 +60,13 @@ public sealed class MapWaterMask
         amount = Smooth(cells);
     }
 
+    /// <summary>
+    /// 這張地圖的區域要不要判水：只判能游泳的開放區域（主城 0、野外 1、住宅區 13、無名島 49），而且區域不屬於任何副本內容（ContentFinderCondition 為 0）。
+    /// 副本裡官方常畫淡綠光暈，判成水會把走道與周圍整片塗藍；區域 0（世界、地區總圖）也不判。
+    /// </summary>
+    public static bool AppliesTo(uint territoryId, uint intendedUse, uint contentFinderCondition)
+        => territoryId != 0 && contentFinderCondition == 0 && intendedUse is 0 or 1 or 13 or 49;
+
     /// <summary>這個像素是水的程度（0～1，格子邊界雙線性平滑）。</summary>
     public float AmountAt(int x, int y)
     {

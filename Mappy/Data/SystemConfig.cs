@@ -118,6 +118,9 @@ public class SystemConfig : CharacterConfiguration
 
     // 深色風格下，目前所在的地圖改畫 vnavmesh 導航網格點陣化的地形。缺鍵的舊設定檔也會拿到這個初始值（＝開）。
     public bool UseNavmeshTerrain = true;
+
+    // 深色風格下把海、湖、河畫成藍灰（只在開放區域，見 MapWaterMask.AppliesTo）。缺鍵的舊設定檔也會拿到這個初始值（＝開）。
+    public bool DarkStyleWater = true;
     public float CoordinateBarFade = 0.66f;
     public Vector4 CoordinateTextColor = KnownColor.White.Vector();
     public bool ZoomLocked = false;

@@ -33,9 +33,11 @@ public unsafe partial class MapRenderer : IDisposable
     private IDalamudTextureWrap? blendedTexture;
     private string blendedPath = string.Empty;
     private MapStyle blendedStyle;
+    private bool blendedWater;
     private bool blendedUsesGameForeground;
     private string blendTargetPath = string.Empty;
     private MapStyle blendTargetStyle;
+    private bool blendTargetWater;
     private bool blendLoadStarted;
     private MapStyle? lastDrawnStyle;
 
@@ -45,6 +47,10 @@ public unsafe partial class MapRenderer : IDisposable
     private BlendResult? completedBlend;
     private uint lastMissingTextureMapId;
     private long blendLoadStartTimestamp;
+
+    // 判水規則的單筆快取：地圖表查一次就好（規則見 MapWaterMask.AppliesTo）。
+    private uint waterRuleMapId = uint.MaxValue;
+    private bool waterRuleAllowed;
 
     // 解碼通常約 50 ms，「載入中」只在拖得比這久時才寫，不然每次換圖都閃一下。
     private const double LoadingTextDelayMilliseconds = 200;
@@ -156,17 +162,25 @@ public unsafe partial class MapRenderer : IDisposable
         AdoptCompletedBlend();
         LogBlendSummaryIfDue();
 
+        var water = style is MapStyle.Dark && WaterAllowedForMap(agent->SelectedMapId);
         if (blendTargetPath != key || blendTargetStyle != style) {
             // 換圖或換風格：霧貼圖屬於舊圖、在途的解碼作廢。舊底圖留到新的一張交棒才釋放，換回原圖不必重解。
             SwapFogTexture(null);
             Interlocked.Increment(ref blendGeneration);
             blendTargetPath = key;
             blendTargetStyle = style;
+            blendTargetWater = water;
+            blendLoadStarted = false;
+        }
+        else if (blendTargetWater != water) {
+            // 只切了畫水的開關：迷霧不變，只重解底圖。
+            Interlocked.Increment(ref blendGeneration);
+            blendTargetWater = water;
             blendLoadStarted = false;
         }
 
         if (!IsBlendCurrent && !blendLoadStarted && Stopwatch.GetElapsedTime(visibleSinceTimestamp).TotalMilliseconds >= BlendLoadMinVisibleMilliseconds) {
-            StartBlendLoad(key, style, hasBackground, agent);
+            StartBlendLoad(key, style, water, hasBackground, agent);
         }
 
         // 轉換底圖照常解碼：地形不能用時（換圖、離開網格、看別張圖）可以立刻退回。
@@ -189,7 +203,19 @@ public unsafe partial class MapRenderer : IDisposable
         }
     }
 
-    private bool IsBlendCurrent => blendedPath == blendTargetPath && blendedStyle == blendTargetStyle;
+    private bool IsBlendCurrent => blendedPath == blendTargetPath && blendedStyle == blendTargetStyle && blendedWater == blendTargetWater;
+
+    /// <summary>深色風格下這張地圖要不要畫水：設定開著、而且地圖所屬區域符合 <see cref="MapWaterMask.AppliesTo"/>。只在繪製執行緒呼叫。</summary>
+    private bool WaterAllowedForMap(uint mapId)
+    {
+        if (!System.SystemConfig.DarkStyleWater) return false;
+        if (mapId == waterRuleMapId) return waterRuleAllowed;
+
+        waterRuleMapId = mapId;
+        var territory = Service.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Map>().GetRowOrDefault(mapId)?.TerritoryType.ValueNullable;
+        waterRuleAllowed = territory is { } row && MapWaterMask.AppliesTo(row.RowId, row.TerritoryIntendedUse.RowId, row.ContentFinderCondition.RowId);
+        return waterRuleAllowed;
+    }
 
     private void DrawGameForeground(AgentMap* agent)
     {
@@ -237,7 +263,7 @@ public unsafe partial class MapRenderer : IDisposable
         lastBackgroundDrawFrame = frame;
     }
 
-    private void StartBlendLoad(string key, MapStyle style, bool hasBackground, AgentMap* agent)
+    private void StartBlendLoad(string key, MapStyle style, bool water, bool hasBackground, AgentMap* agent)
     {
         blendLoadStarted = true;
         blendLoadStartTimestamp = Stopwatch.GetTimestamp();
@@ -247,6 +273,7 @@ public unsafe partial class MapRenderer : IDisposable
             Volatile.Read(ref blendGeneration),
             key,
             style,
+            water,
             hasBackground ? mapBgPathCache.TexPath : null,
             mapPathCache.Update(agent->SelectedMapPath.AsSpan()).TexPath,
             visibleFrames,
@@ -291,7 +318,7 @@ public unsafe partial class MapRenderer : IDisposable
         }
 
         // 被擠掉的那份從沒被畫過，在這裡釋放安全（Dalamud 的 Dispose 本身延到幀尾，任何執行緒可呼叫）。
-        var result = new BlendResult(request.Generation, request.Path, request.Style, texture, useGameForeground);
+        var result = new BlendResult(request.Generation, request.Path, request.Style, request.Water, texture, useGameForeground);
         Interlocked.Exchange(ref completedBlend, result)?.Texture?.Dispose();
 
         // Dispose() 可能剛好在交棒前後換了世代：沒人會再來取，自己收回。
@@ -307,7 +334,7 @@ public unsafe partial class MapRenderer : IDisposable
         var done = Interlocked.Exchange(ref completedBlend, null);
         if (done is null) return;
 
-        if (done.Generation != Volatile.Read(ref blendGeneration) || done.Path != blendTargetPath || done.Style != blendTargetStyle) {
+        if (done.Generation != Volatile.Read(ref blendGeneration) || done.Path != blendTargetPath || done.Style != blendTargetStyle || done.Water != blendTargetWater) {
             done.Texture?.Dispose();
             return;
         }
@@ -317,6 +344,7 @@ public unsafe partial class MapRenderer : IDisposable
         blendedTexture = done.Texture;
         blendedPath = done.Path;
         blendedStyle = done.Style;
+        blendedWater = done.Water;
         blendedUsesGameForeground = done.UseGameForeground;
     }
 
@@ -337,10 +365,10 @@ public unsafe partial class MapRenderer : IDisposable
     }
 
     // BgTexPath 為 null＝這張地圖只有前景（只有深色風格會送這種請求）。
-    private sealed record BlendRequest(long Generation, string Path, MapStyle Style, string? BgTexPath, string FgTexPath, int VisibleFrames, double VisibleMilliseconds);
+    private sealed record BlendRequest(long Generation, string Path, MapStyle Style, bool Water, string? BgTexPath, string FgTexPath, int VisibleFrames, double VisibleMilliseconds);
 
     // UseGameForeground：深色轉換不了的只有前景地圖，改畫遊戲自己的前景貼圖（Texture 為 null）。
-    private sealed record BlendResult(long Generation, string Path, MapStyle Style, IDalamudTextureWrap? Texture, bool UseGameForeground);
+    private sealed record BlendResult(long Generation, string Path, MapStyle Style, bool Water, IDalamudTextureWrap? Texture, bool UseGameForeground);
 
     /// <summary>
     /// 執行緒池上呼叫：只用呼叫端抄好的路徑字串，不碰 AgentMap 與 ImGui。
@@ -358,7 +386,7 @@ public unsafe partial class MapRenderer : IDisposable
                 return null;
             }
 
-            var dark = TryConvertDark(request.Path, foreground, request.BgTexPath is null, out styleNote);
+            var dark = TryConvertDark(request.Path, foreground, request.BgTexPath is null, request.Water, out styleNote);
             if (dark is not null) {
                 return Service.TextureProvider.CreateFromRaw(RawImageSpecification.Rgba32(MapTextureBlend.Size, MapTextureBlend.Size), dark);
             }
@@ -402,13 +430,13 @@ public unsafe partial class MapRenderer : IDisposable
         return Service.TextureProvider.CreateFromRaw(RawImageSpecification.Rgba32(2048, 2048), backgroundBytes);
     }
 
-    private static byte[]? TryConvertDark(string path, TexFile foreground, bool foregroundOnly, out string styleNote)
+    private static byte[]? TryConvertDark(string path, TexFile foreground, bool foregroundOnly, bool water, out string styleNote)
     {
         styleNote = "；深色轉換失敗，改用官方畫法";
         byte[]? converted;
         DarkStyleInfo info;
         try {
-            converted = MapDarkStyle.TryConvertBc1(foreground, foregroundOnly, out info);
+            converted = MapDarkStyle.TryConvertBc1(foreground, foregroundOnly, water, out info);
         }
         catch (Exception exception) {
             LogDarkFallbackOnce(path, $"{exception.GetType().Name}: {exception.Message}");
