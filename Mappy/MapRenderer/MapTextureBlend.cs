@@ -58,6 +58,40 @@ public static class MapTextureBlend
         return result;
     }
 
+    /// <summary>
+    /// 單張 2048×2048 BC1 照 GPU 規則解成 RGBA（三色模式的第四色＝(0,0,0,0)）。格式不符回 null。
+    /// </summary>
+    public static byte[]? TryDecodeBc1(TexFile file)
+    {
+        if (!IsSupported(file)) return null;
+
+        var result = GC.AllocateUninitializedArray<byte>(Size * Size * 4);
+        var data = file.TextureBuffer.RawData.AsSpan(0, Mip0Bytes);
+        Span<byte> palette = stackalloc byte[16];
+
+        for (var blockY = 0; blockY < BlocksPerRow; blockY++)
+        for (var blockX = 0; blockX < BlocksPerRow; blockX++) {
+            var indices = DecodePalette(data.Slice((blockY * BlocksPerRow + blockX) * Bc1BytesPerBlock, Bc1BytesPerBlock), palette);
+
+            for (var pixel = 0; pixel < 16; pixel++) {
+                var entry = (int)((indices >> (pixel * 2)) & 3) * 4;
+                var target = ((blockY * 4 + (pixel >> 2)) * Size + blockX * 4 + (pixel & 3)) * 4;
+
+                if (palette[entry + 3] == 0) {
+                    BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(target, 4), 0);
+                    continue;
+                }
+
+                result[target + 0] = palette[entry + 0];
+                result[target + 1] = palette[entry + 1];
+                result[target + 2] = palette[entry + 2];
+                result[target + 3] = byte.MaxValue;
+            }
+        }
+
+        return result;
+    }
+
     private static bool IsSupported(TexFile file)
     {
         var buffer = file.TextureBuffer;

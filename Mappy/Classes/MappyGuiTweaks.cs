@@ -59,7 +59,7 @@ public static class MappyGuiTweaks
     }
 
     /// <summary>與 Dalamud <c>ImGuiComponents.HelpMarker(helpText)</c> 同一畫法，停用時說明也會出現。</summary>
-    private static void HelpMarker(string helpText)
+    internal static void HelpMarker(string helpText)
     {
         ImGui.SameLine();
 

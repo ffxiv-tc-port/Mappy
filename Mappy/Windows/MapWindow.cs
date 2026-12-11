@@ -141,8 +141,12 @@ public class MapWindow : Window
         using var fade = ImRaii.PushStyle(ImGuiStyleVar.Alpha, System.SystemConfig.FadePercent, ShouldFade());
 
         // 隱藏背景時子視窗的 ChildBg 也不畫：Dalamud 樣式的 ChildBg 可能不透明，會在地圖貼圖外留一塊深色底。
+        // 深色風格且沒隱藏背景時，地圖以外的區域用地圖底色，看起來接成一片。
         ImRaii.IEndObject renderChild;
-        using (ImRaii.PushColor(ImGuiCol.ChildBg, Vector4.Zero, HidesBackground())) {
+        var hidesBackground = HidesBackground();
+        var darkBackground = !hidesBackground && System.SystemConfig.MapStyle is MapStyle.Dark;
+        using (ImRaii.PushColor(ImGuiCol.ChildBg, Vector4.Zero, hidesBackground))
+        using (ImRaii.PushColor(ImGuiCol.ChildBg, Mappy.MapRenderer.MapDarkPalette.BackgroundColor, darkBackground)) {
             renderChild = ImRaii.Child("render_child", ImGui.GetContentRegionAvail(), false, ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoScrollbar);
         }
 

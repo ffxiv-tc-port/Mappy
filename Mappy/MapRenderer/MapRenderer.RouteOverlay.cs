@@ -5,6 +5,7 @@ using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Mappy.Classes;
 using Mappy.Controllers;
+using Mappy.Data;
 
 namespace Mappy.MapRenderer;
 
@@ -23,6 +24,15 @@ public unsafe partial class MapRenderer
     // 兩態的數值照 EurekaHelper 魔法甕候選點：已確認 alpha 0xE0／線寬 3，可能有 alpha 0x60／線寬 1.5。
     private const float ConfirmedAlpha = 0xE0 / 255.0f;
     private const float PossibleAlpha = 0x60 / 255.0f;
+
+    // 深色底上 0x60 的淡色幾乎看不見；提到 0x90 仍明顯比已確認的 0xE0 淡。
+    private const float PossibleAlphaDark = 0x90 / 255.0f;
+
+    // 深色風格下提亮過的來源顏色（鍵＝0xRRGGBB）。來源顏色只有少數幾種，滿了就從頭覆蓋。只在繪製執行緒用。
+    private static readonly uint[] LiftedRgbKeys = new uint[16];
+    private static readonly Vector3[] LiftedRgbValues = new Vector3[16];
+    private static int liftedRgbFilled;
+    private static int liftedRgbNext;
 
     private enum RouteHoverKind
     {
@@ -270,14 +280,15 @@ public unsafe partial class MapRenderer
 
     private static void GetEntryStyle(RouteOverlayEntry entry, out uint color, out uint outline, out float thickness)
     {
-        var red = ((entry.Rgb >> 16) & 0xFF) / 255.0f;
-        var green = ((entry.Rgb >> 8) & 0xFF) / 255.0f;
-        var blue = (entry.Rgb & 0xFF) / 255.0f;
+        var dark = System.SystemConfig.MapStyle is MapStyle.Dark;
+        var rgb = dark ? GetLiftedRgb(entry.Rgb) : UnpackRgb(entry.Rgb);
+        var (red, green, blue) = (rgb.X, rgb.Y, rgb.Z);
 
         switch (entry.State) {
             case RouteOverlayFlags.StatePossible:
-                color = ImGui.GetColorU32(new Vector4(red, green, blue, PossibleAlpha));
-                outline = ImGui.GetColorU32(new Vector4(0.0f, 0.0f, 0.0f, PossibleAlpha * 0.75f));
+                var possibleAlpha = dark ? PossibleAlphaDark : PossibleAlpha;
+                color = ImGui.GetColorU32(new Vector4(red, green, blue, possibleAlpha));
+                outline = ImGui.GetColorU32(new Vector4(0.0f, 0.0f, 0.0f, possibleAlpha * 0.75f));
                 thickness = 1.5f;
                 break;
 
@@ -293,6 +304,22 @@ public unsafe partial class MapRenderer
                 thickness = 3.0f;
                 break;
         }
+    }
+
+    private static Vector3 UnpackRgb(uint rgb) => new(((rgb >> 16) & 0xFF) / 255.0f, ((rgb >> 8) & 0xFF) / 255.0f, (rgb & 0xFF) / 255.0f);
+
+    private static Vector3 GetLiftedRgb(uint rgb)
+    {
+        for (var index = 0; index < liftedRgbFilled; index++) {
+            if (LiftedRgbKeys[index] == rgb) return LiftedRgbValues[index];
+        }
+
+        var lifted = MapDarkStyle.LiftForDarkBackground(UnpackRgb(rgb));
+        LiftedRgbKeys[liftedRgbNext] = rgb;
+        LiftedRgbValues[liftedRgbNext] = lifted;
+        liftedRgbNext = (liftedRgbNext + 1) % LiftedRgbKeys.Length;
+        liftedRgbFilled = Math.Min(liftedRgbFilled + 1, LiftedRgbKeys.Length);
+        return lifted;
     }
 
     private void DrawVnavPathLine(ImDrawListPtr drawList)

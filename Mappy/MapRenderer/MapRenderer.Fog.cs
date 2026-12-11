@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Bindings.ImGui;
@@ -16,6 +17,7 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiLib.Classes;
+using Mappy.Data;
 using SharpDX;
 using SharpDX.Direct3D11;
 using SharpDX.DXGI;
@@ -59,6 +61,12 @@ public unsafe partial class MapRenderer
     // 所以背景貼圖路徑「趁還在繪製（框架）執行緒上先抄成字串」，背景只拿這份純資料快照。
     // volatile：寫入端是繪製執行緒，讀取端是 ProcessCommands hook。
     private volatile string? pendingFogBgPath;
+
+    // 與 pendingFogBgPath 同時由繪製執行緒寫：這一輪迷霧要合成哪一種風格。
+    private volatile MapStyle pendingFogStyle;
+
+    // 換風格時探索旗標沒變，要另外要求重算一次迷霧。只在繪製執行緒讀寫。
+    private bool fogRefreshRequested;
 
     // 遮罩貼圖的來源。框架執行緒解析完 addon 指標鏈之後，對 ID3D11Texture2D 加一次 COM 參考
     // 才發佈出去 ⇒ hook 拿到的是「我們自己持有的資源」，不是「遊戲隨時可以回收的 addon 指標」。
@@ -148,6 +156,7 @@ public unsafe partial class MapRenderer
 
         // 路徑一定要用繪製執行緒抄好的那一份，不可以在 Task.Run 裡面重新去讀 AgentMap。
         var pendingBgPath = pendingFogBgPath;
+        var pendingStyle = pendingFogStyle;
         var generation = Volatile.Read(ref fogGeneration);
 
         try {
@@ -169,7 +178,7 @@ public unsafe partial class MapRenderer
             }
 
             // 遮罩位元組以參數交棒而不放欄位：欄位版本會被下一輪在背景讀到一半時設成 null。
-            QueueLoadFogTexture(pendingBgPath, maskBytes, generation);
+            QueueLoadFogTexture(pendingBgPath, maskBytes, generation, pendingStyle);
         }
         finally {
             if (maskSource is not null) ComRelease(maskSource.D3D11Texture2D);
@@ -177,8 +186,16 @@ public unsafe partial class MapRenderer
     }
 
     // 閉包放在這裡而不是呼叫端：捕獲呼叫端區域變數的閉包會在方法一進來就配置，連「沒要更新」的每一次呼叫都付。
-    private void QueueLoadFogTexture(string bgPath, byte[] maskBytes, long generation)
-        => Task.Run(() => LoadFogTexture(bgPath, maskBytes, generation));
+    private void QueueLoadFogTexture(string bgPath, byte[] maskBytes, long generation, MapStyle style)
+        => Task.Run(() => LoadFogTexture(bgPath, maskBytes, generation, style));
+
+    /// <summary>只在繪製執行緒呼叫：作廢目前的迷霧，下一次畫迷霧時照新風格重算。</summary>
+    private void RequestFogRefresh()
+    {
+        Interlocked.Increment(ref fogGeneration);
+        SwapFogTexture(null);
+        fogRefreshRequested = true;
+    }
 
     private void DrawFogOfWar()
     {
@@ -189,8 +206,9 @@ public unsafe partial class MapRenderer
         if (CurrentDiscoveryFlags == AgentMap.Instance()->SelectedMapDiscoveryFlag) return;
         if (CurrentDiscoveryFlags == -1) return;
 
-        var flagsChanged = lastKnownDiscoveryFlags != CurrentDiscoveryFlags;
+        var flagsChanged = lastKnownDiscoveryFlags != CurrentDiscoveryFlags || fogRefreshRequested;
         lastKnownDiscoveryFlags = CurrentDiscoveryFlags;
+        fogRefreshRequested = false;
 
         // hook 不在就沒有人會清「要求更新」旗標：不設旗標、不走 addon 指標鏈，直接畫預設底紋。
         if (flagsChanged && immediateContextProcessCommandsHook is not null) {
@@ -211,6 +229,8 @@ public unsafe partial class MapRenderer
                 pendingFogBgPath = mapBgPathCache.Update(fogAgent->SelectedMapBgPath.AsSpan()).TexPath;
             }
 
+            pendingFogStyle = System.SystemConfig.MapStyle;
+
             // addon 指標鏈只在這裡走 —— 這裡確定是框架執行緒。
             // 等待的那 200 毫秒內每幀重新發佈一次，hook 拿到的就是最新一幀的貼圖。
             PublishFogMaskSource();
@@ -222,6 +242,11 @@ public unsafe partial class MapRenderer
             ImGui.SetCursorPos(DrawPosition);
             ImGui.Image(currentFogTexture.Handle, currentFogTexture.Size * Scale);
         }
+        else if (System.SystemConfig.MapStyle is MapStyle.Dark) {
+            // 與官方畫法的整張底紋相同的語意（迷霧還沒算好＝整張蓋住），只是改成底色。不建立 ImGui 項目。
+            var min = ImGui.GetWindowPos() + DrawPosition;
+            ImGui.GetWindowDrawList().AddRectFilled(min, min + new global::System.Numerics.Vector2(MapTextureBlend.Size * Scale), ImGui.GetColorU32(MapDarkPalette.BackgroundColor));
+        }
         else {
             var defaultBackgroundTexture = Service.TextureProvider.GetFromGame(mapBgPathCache.Update(AgentMap.Instance()->SelectedMapBgPath.AsSpan()).TexPath).GetWrapOrEmpty();
 
@@ -231,31 +256,39 @@ public unsafe partial class MapRenderer
     }
 
     // 執行緒集區上跑、沒人觀察的 Task：例外在這裡接住記一行，不留給 Dalamud 在記憶體回收時才補記。
-    private void LoadFogTexture(string vanillaBgPath, byte[] maskBytes, long generation)
+    private void LoadFogTexture(string vanillaBgPath, byte[] maskBytes, long generation, MapStyle style)
     {
         try {
-            LoadFogTextureCore(vanillaBgPath, maskBytes, generation);
+            LoadFogTextureCore(vanillaBgPath, maskBytes, generation, style);
         }
         catch (Exception exception) {
             Service.Log.Information(exception, "[Mappy] 霧貼圖：合成迷霧貼圖失敗，這次不更新。");
         }
     }
 
-    private void LoadFogTextureCore(string vanillaBgPath, byte[] maskBytes, long generation)
+    private void LoadFogTextureCore(string vanillaBgPath, byte[] maskBytes, long generation, MapStyle style)
     {
         // 卸載期不要再碰 Dalamud 的貼圖服務。這支整支都在執行緒集區上跑，
         // 路徑與遮罩位元組都是呼叫端交棒的快照，所以這裡不再有任何原生指標可解。
         if (Service.Framework.IsFrameworkUnloading) return;
 
-        var bgFile = GetTexFile(vanillaBgPath);
-
-        if (bgFile is null) {
-            Service.Log.Warning("Failed to load map textures");
-            return;
+        byte[] backgroundBytes;
+        if (style is MapStyle.Dark) {
+            // 深色：迷霧本身就是底色，看過的地方透明＝沒探索過的地方是黑的。不讀底紋檔。
+            backgroundBytes = GC.AllocateUninitializedArray<byte>(FogTextureBytes);
+            MemoryMarshal.Cast<byte, uint>(backgroundBytes.AsSpan()).Fill(MapDarkPalette.Background * 0x010101u);
         }
+        else {
+            var bgFile = GetTexFile(vanillaBgPath);
 
-        // Load non-transparent background texture
-        var backgroundBytes = bgFile.GetRgbaImageData();
+            if (bgFile is null) {
+                Service.Log.Warning("Failed to load map textures");
+                return;
+            }
+
+            // Load non-transparent background texture
+            backgroundBytes = bgFile.GetRgbaImageData();
+        }
 
         // 底紋可能被材質模組換成別的尺寸，下面的迴圈寫死 2048×2048。
         if (backgroundBytes.Length != FogTextureBytes) {

@@ -48,6 +48,15 @@ public enum ChromeStyle
     Card = 1,
 }
 
+public enum MapStyle
+{
+    [Description("官方")]
+    Official = 0,
+
+    [Description("深色（黑灰）")]
+    Dark = 1,
+}
+
 public class SystemConfig : CharacterConfiguration
 {
     public bool UseLinearZoom = false;
@@ -103,6 +112,9 @@ public class SystemConfig : CharacterConfiguration
 
     // 工具列與座標列的外觀。缺鍵的舊設定檔也會拿到這個初始值（＝改成卡片）；列舉以數字存，舊檔不會因此解析失敗。
     public ChromeStyle ChromeStyle = ChromeStyle.Card;
+
+    // 底圖、迷霧與視窗底色的畫法。缺鍵的舊設定檔也會拿到這個初始值（＝深色）；列舉以數字存。
+    public MapStyle MapStyle = MapStyle.Dark;
     public float CoordinateBarFade = 0.66f;
     public Vector4 CoordinateTextColor = KnownColor.White.Vector();
     public bool ZoomLocked = false;

@@ -12,6 +12,7 @@ using Dalamud.Utility;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Lumina.Data.Files;
 using Mappy.Classes;
+using Mappy.Data;
 
 namespace Mappy.MapRenderer;
 
@@ -28,10 +29,18 @@ public unsafe partial class MapRenderer : IDisposable
 
     // 混色底圖在執行緒池上解碼（每次約 32 MB／25 ms）。blendedTexture／blendedPath／blendTargetPath／blendLoadStarted
     // 只在繪製執行緒讀寫；背景只經 completedBlend 交棒，結果的世代與 blendGeneration 不符就丟掉。
+    // 鍵＝（路徑, 風格）：有底紋的地圖用底紋路徑，深色風格下只有前景的地圖用前景路徑。
     private IDalamudTextureWrap? blendedTexture;
     private string blendedPath = string.Empty;
+    private MapStyle blendedStyle;
+    private bool blendedUsesGameForeground;
     private string blendTargetPath = string.Empty;
+    private MapStyle blendTargetStyle;
     private bool blendLoadStarted;
+    private MapStyle? lastDrawnStyle;
+
+    // 深色轉換退回官方畫法的那行 Information 只記一次（背景執行緒寫）。
+    private static int darkFallbackLogged;
     private long blendGeneration;
     private BlendResult? completedBlend;
     private uint lastMissingTextureMapId;
@@ -95,6 +104,7 @@ public unsafe partial class MapRenderer : IDisposable
     public void DrawDynamicElements()
     {
         DrawFogOfWar();
+        DrawDarkMapBorder();
         DrawMapMarkers();
     }
 
@@ -125,43 +135,74 @@ public unsafe partial class MapRenderer : IDisposable
             return;
         }
 
-        if (AgentMap.Instance()->SelectedMapBgPath.Length is 0) {
-            var texture = Service.TextureProvider.GetFromGame(mapPathCache.Update(AgentMap.Instance()->SelectedMapPath.AsSpan()).TexPath).GetWrapOrEmpty();
+        var style = System.SystemConfig.MapStyle;
+        if (lastDrawnStyle != style) {
+            lastDrawnStyle = style;
+            RequestFogRefresh();
+        }
 
+        var hasBackground = agent->SelectedMapBgPath.Length is not 0;
+        if (!hasBackground && style is not MapStyle.Dark) {
+            DrawGameForeground(agent);
+            return;
+        }
+
+        var key = hasBackground ? mapBgPathCache.Update(agent->SelectedMapBgPath.AsSpan()).Text : mapPathCache.Update(agent->SelectedMapPath.AsSpan()).Text;
+        TrackVisibleFrames();
+        AdoptCompletedBlend();
+        LogBlendSummaryIfDue();
+
+        if (blendTargetPath != key || blendTargetStyle != style) {
+            // 換圖或換風格：霧貼圖屬於舊圖、在途的解碼作廢。舊底圖留到新的一張交棒才釋放，換回原圖不必重解。
+            SwapFogTexture(null);
+            Interlocked.Increment(ref blendGeneration);
+            blendTargetPath = key;
+            blendTargetStyle = style;
+            blendLoadStarted = false;
+        }
+
+        if (!IsBlendCurrent && !blendLoadStarted && Stopwatch.GetElapsedTime(visibleSinceTimestamp).TotalMilliseconds >= BlendLoadMinVisibleMilliseconds) {
+            StartBlendLoad(key, style, hasBackground, agent);
+        }
+
+        // 解碼完成前不畫底圖（約 50 ms＋解碼時間）。刻意不先畫遊戲的共用貼圖墊檔：那會讓一閃即關的開窗
+        // 也去讀同兩張檔（約 8 MB），省下的又花回去。
+        if (IsBlendCurrent && blendedTexture is not null) {
             ImGui.SetCursorPos(DrawPosition);
-            ImGui.Image(texture.Handle, texture.Size * Scale);
+            ImGui.Image(blendedTexture.Handle, blendedTexture.Size * Scale);
         }
-        else {
-            var bgPath = mapBgPathCache.Update(AgentMap.Instance()->SelectedMapBgPath.AsSpan()).Text;
-            TrackVisibleFrames();
-            AdoptCompletedBlend();
-            LogBlendSummaryIfDue();
-
-            if (blendTargetPath != bgPath) {
-                // 換圖：霧貼圖屬於舊圖、在途的解碼作廢。舊底圖留到新的一張交棒才釋放，換回原圖不必重解。
-                SwapFogTexture(null);
-                Interlocked.Increment(ref blendGeneration);
-                blendTargetPath = bgPath;
-                blendLoadStarted = false;
-            }
-
-            if (blendedPath != bgPath && !blendLoadStarted && Stopwatch.GetElapsedTime(visibleSinceTimestamp).TotalMilliseconds >= BlendLoadMinVisibleMilliseconds) {
-                StartBlendLoad(bgPath, agent);
-            }
-
-            // 解碼完成前不畫底圖（約 50 ms＋解碼時間）。刻意不先畫遊戲的共用貼圖墊檔：那會讓一閃即關的開窗
-            // 也去讀同兩張檔（約 8 MB），省下的又花回去。
-            if (blendedPath == bgPath && blendedTexture is not null) {
-                ImGui.SetCursorPos(DrawPosition);
-                ImGui.Image(blendedTexture.Handle, blendedTexture.Size * Scale);
-            }
-            else if (blendedPath == bgPath) {
-                DrawEmptyStateText("地圖圖片讀取失敗（詳情見記錄檔）");
-            }
-            else if (blendLoadStarted && Stopwatch.GetElapsedTime(blendLoadStartTimestamp).TotalMilliseconds >= LoadingTextDelayMilliseconds) {
-                DrawEmptyStateText("正在載入地圖…");
-            }
+        else if (IsBlendCurrent && blendedUsesGameForeground) {
+            DrawGameForeground(agent);
         }
+        else if (IsBlendCurrent) {
+            DrawEmptyStateText("地圖圖片讀取失敗（詳情見記錄檔）");
+        }
+        else if (blendLoadStarted && Stopwatch.GetElapsedTime(blendLoadStartTimestamp).TotalMilliseconds >= LoadingTextDelayMilliseconds) {
+            DrawEmptyStateText("正在載入地圖…");
+        }
+    }
+
+    private bool IsBlendCurrent => blendedPath == blendTargetPath && blendedStyle == blendTargetStyle;
+
+    private void DrawGameForeground(AgentMap* agent)
+    {
+        var texture = Service.TextureProvider.GetFromGame(mapPathCache.Update(agent->SelectedMapPath.AsSpan()).TexPath).GetWrapOrEmpty();
+
+        ImGui.SetCursorPos(DrawPosition);
+        ImGui.Image(texture.Handle, texture.Size * Scale);
+    }
+
+    // 只用繪圖清單畫線、不建立 ImGui 項目：地圖貼圖的 hover 判斷在這之前就做完了。
+    private void DrawDarkMapBorder()
+    {
+        if (System.SystemConfig.MapStyle is not MapStyle.Dark) return;
+
+        var agent = AgentMap.Instance();
+        if (agent is null || (agent->SelectedMapPath.Length is 0 && agent->SelectedMapBgPath.Length is 0)) return;
+
+        var min = ImGui.GetWindowPos() + DrawPosition;
+        var max = min + new Vector2(MapTextureBlend.Size * Scale);
+        ImGui.GetWindowDrawList().AddRect(min, max, ImGui.GetColorU32(MapDarkPalette.BorderColor), 0.0f, ImDrawFlags.None, MathF.Max(1.0f, UiScale.FontPx(1.0f)));
     }
 
     // 只用繪圖清單畫字、不建立 ImGui 項目：呼叫端緊接著用 IsItemHovered 判斷地圖貼圖有沒有被指到。
@@ -179,7 +220,7 @@ public unsafe partial class MapRenderer : IDisposable
 
         if (frame != lastBackgroundDrawFrame + 1) {
             // 上一段連續顯示結束時還缺底圖、也沒開始解碼＝被「顯示不夠久」擋掉的一次。
-            if (lastBackgroundDrawFrame != int.MinValue && blendedPath != blendTargetPath && !blendLoadStarted) skippedBlendLoads++;
+            if (lastBackgroundDrawFrame != int.MinValue && !IsBlendCurrent && !blendLoadStarted) skippedBlendLoads++;
 
             visibleFrames = 0;
             visibleSinceTimestamp = Stopwatch.GetTimestamp();
@@ -189,7 +230,7 @@ public unsafe partial class MapRenderer : IDisposable
         lastBackgroundDrawFrame = frame;
     }
 
-    private void StartBlendLoad(string bgPath, AgentMap* agent)
+    private void StartBlendLoad(string key, MapStyle style, bool hasBackground, AgentMap* agent)
     {
         blendLoadStarted = true;
         blendLoadStartTimestamp = Stopwatch.GetTimestamp();
@@ -197,8 +238,9 @@ public unsafe partial class MapRenderer : IDisposable
         // 路徑在繪製執行緒上抄成字串；背景只拿這份快照，不讀 AgentMap。
         var request = new BlendRequest(
             Volatile.Read(ref blendGeneration),
-            bgPath,
-            mapBgPathCache.TexPath,
+            key,
+            style,
+            hasBackground ? mapBgPathCache.TexPath : null,
             mapPathCache.Update(agent->SelectedMapPath.AsSpan()).TexPath,
             visibleFrames,
             Stopwatch.GetElapsedTime(visibleSinceTimestamp).TotalMilliseconds);
@@ -218,8 +260,10 @@ public unsafe partial class MapRenderer : IDisposable
         var start = Stopwatch.GetTimestamp();
 
         IDalamudTextureWrap? texture = null;
+        var useGameForeground = false;
+        var styleNote = string.Empty;
         try {
-            texture = LoadTexture(request.BgTexPath, request.FgTexPath);
+            texture = LoadTexture(request, out useGameForeground, out styleNote);
         }
         catch (Exception exception) {
             Service.Log.Warning(exception, $"[Mappy] 底圖混色：{request.Path} 載入失敗，這張圖不顯示底圖。");
@@ -232,7 +276,7 @@ public unsafe partial class MapRenderer : IDisposable
         Interlocked.Add(ref blendLoadBytes, allocated);
 
         var current = Volatile.Read(ref blendGeneration) == request.Generation && !Service.Framework.IsFrameworkUnloading;
-        Service.Log.Information($"[Mappy] 底圖混色：{request.Path} 背景解碼 {elapsed.TotalMilliseconds:F0} ms、配置 {allocated / 1048576.0:F1} MB（開窗第 {request.VisibleFrames} 幀、已顯示 {request.VisibleMilliseconds:F0} ms 時開始）{(current ? string.Empty : "；完成時已換圖或卸載，丟棄")}");
+        Service.Log.Information($"[Mappy] 底圖混色：{request.Path} 背景解碼 {elapsed.TotalMilliseconds:F0} ms、配置 {allocated / 1048576.0:F1} MB（開窗第 {request.VisibleFrames} 幀、已顯示 {request.VisibleMilliseconds:F0} ms 時開始）{styleNote}{(current ? string.Empty : "；完成時已換圖或卸載，丟棄")}");
 
         if (!current) {
             if (!Service.Framework.IsFrameworkUnloading) texture?.Dispose();
@@ -240,7 +284,7 @@ public unsafe partial class MapRenderer : IDisposable
         }
 
         // 被擠掉的那份從沒被畫過，在這裡釋放安全（Dalamud 的 Dispose 本身延到幀尾，任何執行緒可呼叫）。
-        var result = new BlendResult(request.Generation, request.Path, texture);
+        var result = new BlendResult(request.Generation, request.Path, request.Style, texture, useGameForeground);
         Interlocked.Exchange(ref completedBlend, result)?.Texture?.Dispose();
 
         // Dispose() 可能剛好在交棒前後換了世代：沒人會再來取，自己收回。
@@ -256,7 +300,7 @@ public unsafe partial class MapRenderer : IDisposable
         var done = Interlocked.Exchange(ref completedBlend, null);
         if (done is null) return;
 
-        if (done.Generation != Volatile.Read(ref blendGeneration) || done.Path != blendTargetPath) {
+        if (done.Generation != Volatile.Read(ref blendGeneration) || done.Path != blendTargetPath || done.Style != blendTargetStyle) {
             done.Texture?.Dispose();
             return;
         }
@@ -265,6 +309,8 @@ public unsafe partial class MapRenderer : IDisposable
         blendedTexture?.Dispose();
         blendedTexture = done.Texture;
         blendedPath = done.Path;
+        blendedStyle = done.Style;
+        blendedUsesGameForeground = done.UseGameForeground;
     }
 
     private void LogBlendSummaryIfDue()
@@ -283,17 +329,43 @@ public unsafe partial class MapRenderer : IDisposable
         Service.Log.Information($"[Mappy] 底圖混色（過去 {elapsed.TotalMinutes:F0} 分鐘）：背景解碼 {loads} 次、共 {micros / 1000.0:F0} ms、配置 {bytes / 1048576.0:F0} MB；開窗未滿 {BlendLoadMinVisibleMilliseconds:F0} ms 就關、略過解碼 {skipped} 次。");
     }
 
-    private sealed record BlendRequest(long Generation, string Path, string BgTexPath, string FgTexPath, int VisibleFrames, double VisibleMilliseconds);
+    // BgTexPath 為 null＝這張地圖只有前景（只有深色風格會送這種請求）。
+    private sealed record BlendRequest(long Generation, string Path, MapStyle Style, string? BgTexPath, string FgTexPath, int VisibleFrames, double VisibleMilliseconds);
 
-    private sealed record BlendResult(long Generation, string Path, IDalamudTextureWrap? Texture);
+    // UseGameForeground：深色轉換不了的只有前景地圖，改畫遊戲自己的前景貼圖（Texture 為 null）。
+    private sealed record BlendResult(long Generation, string Path, MapStyle Style, IDalamudTextureWrap? Texture, bool UseGameForeground);
 
     /// <summary>
     /// 執行緒池上呼叫：只用呼叫端抄好的路徑字串，不碰 AgentMap 與 ImGui。
+    /// 深色轉換不了（格式不符或擲例外）就退回官方畫法。
     /// </summary>
-    private static IDalamudTextureWrap? LoadTexture(string vanillaBgPath, string vanillaFgPath)
+    private static IDalamudTextureWrap? LoadTexture(BlendRequest request, out bool useGameForeground, out string styleNote)
     {
-        var bgFile = GetTexFile(vanillaBgPath);
-        var fgFile = GetTexFile(vanillaFgPath);
+        useGameForeground = false;
+        styleNote = string.Empty;
+
+        if (request.Style is MapStyle.Dark) {
+            var foreground = GetTexFile(request.FgTexPath);
+            if (foreground is null) {
+                Service.Log.Warning("Failed to load map textures");
+                return null;
+            }
+
+            var dark = TryConvertDark(request.Path, foreground, request.BgTexPath is null, out styleNote);
+            if (dark is not null) {
+                return Service.TextureProvider.CreateFromRaw(RawImageSpecification.Rgba32(MapTextureBlend.Size, MapTextureBlend.Size), dark);
+            }
+
+            if (request.BgTexPath is null) {
+                useGameForeground = true;
+                return null;
+            }
+        }
+
+        if (request.BgTexPath is null) return null;
+
+        var bgFile = GetTexFile(request.BgTexPath);
+        var fgFile = GetTexFile(request.FgTexPath);
 
         if (bgFile is null || fgFile is null) {
             Service.Log.Warning("Failed to load map textures");
@@ -321,6 +393,34 @@ public unsafe partial class MapRenderer : IDisposable
         });
 
         return Service.TextureProvider.CreateFromRaw(RawImageSpecification.Rgba32(2048, 2048), backgroundBytes);
+    }
+
+    private static byte[]? TryConvertDark(string path, TexFile foreground, bool foregroundOnly, out string styleNote)
+    {
+        styleNote = "；深色轉換失敗，改用官方畫法";
+        byte[]? converted;
+        DarkStyleInfo info;
+        try {
+            converted = MapDarkStyle.TryConvertBc1(foreground, foregroundOnly, out info);
+        }
+        catch (Exception exception) {
+            LogDarkFallbackOnce(path, $"{exception.GetType().Name}: {exception.Message}");
+            return null;
+        }
+
+        if (converted is null) {
+            LogDarkFallbackOnce(path, $"前景不是 2048×2048 的 BC1（{foreground.Header.Format}、{foreground.Header.Width}×{foreground.Header.Height}）");
+            return null;
+        }
+
+        styleNote = info.LandDetected ? $"；深色：陸地約 {info.LandFraction:P1}" : "；深色：判不出陸地，整張改用灰階";
+        return converted;
+    }
+
+    private static void LogDarkFallbackOnce(string path, string reason)
+    {
+        if (Interlocked.Exchange(ref darkFallbackLogged, 1) != 0) return;
+        Service.Log.Information($"[Mappy] 深色地圖：{path} 無法轉換（{reason}），這張改用官方畫法；之後再發生不重複記錄。");
     }
 
     private static TexFile? GetTexFile(string rawPath)

@@ -289,6 +289,15 @@ public class StyleOptionsTab : ITabItem
     private static readonly FadeMode[] FadeModes = Enum.GetValues<FadeMode>();
     private static readonly string[] FadeModeIds = Array.ConvertAll(FadeModes, mode => mode.ToString());
 
+    // 深色排前面（預設值）。
+    private static readonly MapStyle[] MapStyles = [MapStyle.Dark, MapStyle.Official];
+
+    private const string MapStyleHelp =
+        "深色：底圖轉成黑灰（配色同 BMR 深層迷宮雷達），沒探索過的地方是黑的、看過才亮；其他插件放上來的路線與標記會自動提亮，其他玩家的色點也會加深。\n" +
+        "陸地是從遊戲地圖的懸崖陰影自動判斷的，少數地圖可能判不準；印在圖上的地名、箭頭會淡淡留著。\n" +
+        "官方：與遊戲地圖相同的羊皮紙畫法。\n" +
+        "切換後底圖會重新產生一次。";
+
     public string Name => "外觀";
 
     public bool Disabled => false;
@@ -296,6 +305,12 @@ public class StyleOptionsTab : ITabItem
     public void Draw()
     {
         var configChanged = false;
+
+        if (ImGui.CollapsingHeader("地圖風格###mappy-style-map")) {
+            using (ImRaii.PushIndent()) {
+                configChanged |= DrawMapStyleRadio();
+            }
+        }
 
         if (ImGui.CollapsingHeader("視窗選項###mappy-style-window")) {
             using (ImRaii.PushIndent()) {
@@ -399,6 +414,23 @@ public class StyleOptionsTab : ITabItem
             System.MapWindow.RefreshTitle();
             SystemConfig.Save();
         }
+    }
+
+    private static bool DrawMapStyleRadio()
+    {
+        var changed = false;
+
+        foreach (var style in MapStyles) {
+            if (style != MapStyles[0]) ImGui.SameLine();
+
+            if (ImGui.RadioButton($"{style.GetDescription()}##mapStyle", System.SystemConfig.MapStyle == style)) {
+                System.SystemConfig.MapStyle = style;
+                changed = true;
+            }
+        }
+
+        MappyGuiTweaks.HelpMarker(MapStyleHelp);
+        return changed;
     }
 }
 

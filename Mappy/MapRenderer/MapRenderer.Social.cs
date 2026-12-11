@@ -5,6 +5,7 @@ using Dalamud.Game.ClientState.Objects.SubKinds;
 using FFXIVClientStructs.FFXIV.Client.Game.Group;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Mappy.Classes;
+using Mappy.Data;
 using Mappy.Extensions;
 using CSCharacter = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
 using StatusFlags = Dalamud.Game.ClientState.Objects.Enums.StatusFlags;
@@ -13,6 +14,8 @@ namespace Mappy.MapRenderer;
 
 public unsafe partial class MapRenderer
 {
+    private const float OtherPlayerMinAlphaDark = 0.8f;
+
     private readonly CompanyTagTextCache companyTagTexts = new();
 
     /// <summary>
@@ -71,7 +74,10 @@ public unsafe partial class MapRenderer
 
         // 一般玩家只有在「顯示其他玩家」也開著時才畫，否則會出現沒有圖示的孤立色點。
         if (System.SystemConfig.ShowPlayers) {
-            return System.SystemConfig.OtherPlayerMarkerColor;
+            var color = System.SystemConfig.OtherPlayerMarkerColor;
+
+            // 預設的灰色 25% 在深色底上等於看不見；只拉高不透明度，顏色照使用者設定。
+            return System.SystemConfig.MapStyle is MapStyle.Dark ? color with { W = MathF.Max(color.W, OtherPlayerMinAlphaDark) } : color;
         }
 
         return null;
