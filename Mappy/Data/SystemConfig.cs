@@ -115,6 +115,9 @@ public class SystemConfig : CharacterConfiguration
 
     // 底圖、迷霧與視窗底色的畫法。缺鍵的舊設定檔也會拿到這個初始值（＝深色）；列舉以數字存。
     public MapStyle MapStyle = MapStyle.Dark;
+
+    // 深色風格下，目前所在的地圖改畫 vnavmesh 導航網格點陣化的地形。缺鍵的舊設定檔也會拿到這個初始值（＝開）。
+    public bool UseNavmeshTerrain = true;
     public float CoordinateBarFade = 0.66f;
     public Vector4 CoordinateTextColor = KnownColor.White.Vector();
     public bool ZoomLocked = false;

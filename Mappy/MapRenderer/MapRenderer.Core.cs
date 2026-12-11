@@ -76,6 +76,7 @@ public unsafe partial class MapRenderer : IDisposable
     public void Dispose()
     {
         UnloadFogHooks();
+        DisposeNavTerrain();
 
         // 換世代讓還在解碼的背景工作不再交棒。視窗系統已先拆掉，這一刻沒有人在畫底圖。
         Interlocked.Increment(ref blendGeneration);
@@ -106,6 +107,7 @@ public unsafe partial class MapRenderer : IDisposable
         DrawFogOfWar();
         DrawDarkMapBorder();
         DrawMapMarkers();
+        DrawNavTerrainStatus();
     }
 
     private void UpdateScaleLimits() => Scale = Math.Clamp(Scale, 0.05f, 20.0f);
@@ -141,6 +143,8 @@ public unsafe partial class MapRenderer : IDisposable
             RequestFogRefresh();
         }
 
+        UpdateNavTerrain(agent, style);
+
         var hasBackground = agent->SelectedMapBgPath.Length is not 0;
         if (!hasBackground && style is not MapStyle.Dark) {
             DrawGameForeground(agent);
@@ -164,6 +168,9 @@ public unsafe partial class MapRenderer : IDisposable
         if (!IsBlendCurrent && !blendLoadStarted && Stopwatch.GetElapsedTime(visibleSinceTimestamp).TotalMilliseconds >= BlendLoadMinVisibleMilliseconds) {
             StartBlendLoad(key, style, hasBackground, agent);
         }
+
+        // 轉換底圖照常解碼：地形不能用時（換圖、離開網格、看別張圖）可以立刻退回。
+        if (TryDrawNavTerrain(agent)) return;
 
         // 解碼完成前不畫底圖（約 50 ms＋解碼時間）。刻意不先畫遊戲的共用貼圖墊檔：那會讓一閃即關的開窗
         // 也去讀同兩張檔（約 8 MB），省下的又花回去。

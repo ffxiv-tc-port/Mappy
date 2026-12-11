@@ -298,6 +298,15 @@ public class StyleOptionsTab : ITabItem
         "官方：與遊戲地圖相同的羊皮紙畫法。\n" +
         "切換後底圖會重新產生一次。";
 
+    private const string NavTerrainHelp =
+        "開著時，深色風格下目前所在的地圖改畫 vnavmesh 導航網格算出來的地形：灰色是走得到的地方、亮線是牆，和 BMR 雷達同一種畫法。\n" +
+        "只畫從你站的位置走得到的範圍；走到還沒畫出來的地方（例如另一塊不相連的區域）會自動補上。\n" +
+        "沒有 vnavmesh、網格還沒建好、看的不是目前所在的地圖時，改用上面轉換過的遊戲底圖，地圖左下角會寫原因。\n" +
+        "建好的地形存在本插件設定目錄的 navterrain 資料夾（每張地圖約數十到數百 KB），換遊戲版本時自動清掉舊的。";
+
+    private const string NavTerrainRebuildHelp =
+        "清掉目前所在地圖已累積的地形與快取，下一次開地圖時從你站的位置重新建。地形缺一大塊或位置不對時用。";
+
     public string Name => "外觀";
 
     public bool Disabled => false;
@@ -309,6 +318,13 @@ public class StyleOptionsTab : ITabItem
         if (ImGui.CollapsingHeader("地圖風格###mappy-style-map")) {
             using (ImRaii.PushIndent()) {
                 configChanged |= DrawMapStyleRadio();
+
+                using (ImRaii.Disabled(System.SystemConfig.MapStyle is not MapStyle.Dark)) {
+                    configChanged |= MappyGuiTweaks.Checkbox("地形：用 vnavmesh 導航網格（只用於目前所在的地圖）", ref System.SystemConfig.UseNavmeshTerrain, NavTerrainHelp);
+
+                    if (ImGui.Button("重建地形")) System.MapRenderer.RebuildNavTerrain();
+                    MappyGuiTweaks.HelpMarker(NavTerrainRebuildHelp);
+                }
             }
         }
 
