@@ -22,6 +22,7 @@ namespace Mappy.MapRenderer;
 // - 狀態欄位只在繪製執行緒讀寫；背景工作只拿請求裡的快照，經 completedNavTerrain 交棒，世代不符就丟掉。
 // - 同時只有一個背景工作（navTerrainBusy），建圖、讀快取、寫快取都在它裡面，所以快取檔沒有並行寫入。
 // - vnavmesh 端點只呼叫既有的，型別照它的 IPCProvider 逐字抄；擲的例外到這裡是 TargetInvocationException 等，一律 catch (Exception)。
+// - 水遮罩從這張圖的官方前景判，每張圖只判一次：第一個背景工作判完隨結果交棒，之後的請求直接帶著它。
 public unsafe partial class MapRenderer
 {
     private const string VnavmeshInternalName = "vnavmesh";
@@ -42,6 +43,8 @@ public unsafe partial class MapRenderer
 
     private NavTerrainKey? navTerrainKey;
     private NavBitmap? navTerrainBitmap;
+    private MapWaterMask? navTerrainWater;
+    private bool navTerrainWaterLoaded;
     private IDalamudTextureWrap? navTerrainTexture;
     private bool navTerrainCacheTried;
     private readonly List<Vector3> navTerrainSeeds = [];
@@ -82,10 +85,11 @@ public unsafe partial class MapRenderer
         public string FileStem(string gameVersion) => string.Create(CultureInfo.InvariantCulture, $"t{Territory}_m{MapId}_p{PixelSize:R}_{gameVersion}");
     }
 
-    private sealed record NavTerrainRequest(long Generation, NavTerrainKey Key, MapTexelTransform Transform, Vector3 Position, NavBitmap? Previous, string? CacheDirectory, string? GameVersion);
+    // WaterLoaded 為假＝這張圖還沒判過水，背景工作要自己讀 FgTexPath 判。
+    private sealed record NavTerrainRequest(long Generation, NavTerrainKey Key, MapTexelTransform Transform, Vector3 Position, NavBitmap? Previous, string? CacheDirectory, string? GameVersion, string FgTexPath, bool WaterLoaded, MapWaterMask? Water);
 
-    // Bitmap／Texture 為 null＝這一輪沒有新地形（Status 說明為什麼）；有 Texture 一定有 Bitmap。
-    private sealed record NavTerrainResult(long Generation, NavTerrainKey Key, NavTerrainStatus Status, string Detail, NavBitmap? Bitmap, IDalamudTextureWrap? Texture);
+    // Bitmap／Texture 為 null＝這一輪沒有新地形（Status 說明為什麼）；有 Texture 一定有 Bitmap。WaterLoaded 為真時 Water 是這張圖的水（null＝沒有水）。
+    private sealed record NavTerrainResult(long Generation, NavTerrainKey Key, NavTerrainStatus Status, string Detail, NavBitmap? Bitmap, IDalamudTextureWrap? Texture, bool WaterLoaded = false, MapWaterMask? Water = null);
 
     /// <summary>設定頁「重建地形」：清掉目前所在地圖的累積與磁碟快取，下一次檢查從玩家位置重建。只在繪製執行緒呼叫。</summary>
     public void RebuildNavTerrain()
@@ -158,7 +162,7 @@ public unsafe partial class MapRenderer
         if (!navTerrainCacheTried) {
             navTerrainCacheTried = true;
             if (navTerrainBitmap is null) SetNavTerrainStatus(NavTerrainStatus.LoadingCache, territory, string.Empty);
-            StartNavTerrainWork(CreateNavTerrainRequest(key, transform, default), loadCache: true);
+            StartNavTerrainWork(CreateNavTerrainRequest(agent, key, transform, default), loadCache: true);
             return;
         }
 
@@ -210,15 +214,16 @@ public unsafe partial class MapRenderer
 
         navTerrainSeeds.Add(position);
         if (navTerrainBitmap is null) SetNavTerrainStatus(NavTerrainStatus.Building, territory, string.Empty);
-        StartNavTerrainWork(CreateNavTerrainRequest(key, transform, position), loadCache: false);
+        StartNavTerrainWork(CreateNavTerrainRequest(agent, key, transform, position), loadCache: false);
     }
 
     /// <summary>看的是不是玩家目前所在的地圖（區域也要對得上：換區途中 AgentMap 可能還是上一區）。</summary>
     private static bool IsViewingCurrentMap(AgentMap* agent, uint territory)
         => agent->CurrentMapId != 0 && agent->SelectedMapId == agent->CurrentMapId && agent->CurrentTerritoryId == territory && territory != 0;
 
-    private NavTerrainRequest CreateNavTerrainRequest(NavTerrainKey key, MapTexelTransform transform, Vector3 position)
-        => new(Volatile.Read(ref navTerrainGeneration), key, transform, position, navTerrainBitmap, NavTerrainCacheDirectory(), navTerrainGameVersion);
+    private NavTerrainRequest CreateNavTerrainRequest(AgentMap* agent, NavTerrainKey key, MapTexelTransform transform, Vector3 position)
+        => new(Volatile.Read(ref navTerrainGeneration), key, transform, position, navTerrainBitmap, NavTerrainCacheDirectory(), navTerrainGameVersion,
+            mapPathCache.Update(agent->SelectedMapPath.AsSpan()).TexPath, navTerrainWaterLoaded, navTerrainWater);
 
     private void ResetNavTerrain(NavTerrainKey? key)
     {
@@ -226,6 +231,8 @@ public unsafe partial class MapRenderer
         navTerrainKey = key;
         navTerrainRetryAt = 0;
         navTerrainBitmap = null;
+        navTerrainWater = null;
+        navTerrainWaterLoaded = false;
         navTerrainTexture?.Dispose();
         navTerrainTexture = null;
         navTerrainCacheTried = false;
@@ -245,6 +252,10 @@ public unsafe partial class MapRenderer
         }
 
         navTerrainNextCheck = 0;
+        if (done.WaterLoaded) {
+            navTerrainWater = done.Water;
+            navTerrainWaterLoaded = true;
+        }
 
         // 失敗或結果不合格多半是暫時的（網格剛好在換）：撤掉這個起點，隔一段時間在原地再試一次。
         if (done.Status is NavTerrainStatus.Failed or NavTerrainStatus.Rejected && navTerrainSeeds.Count > 0) {
@@ -435,22 +446,42 @@ public unsafe partial class MapRenderer
 
         var before = request.Previous?.CountWalkable() ?? 0;
         var after = merged.CountWalkable();
-        var note = $"{bitmap.Width}×{bitmap.Height}、像素 {key.PixelSize} 碼、vnavmesh {elapsed.TotalMilliseconds:F0} ms；可走 {before}→{after} 格";
+        var water = ResolveNavTerrainWater(request, out var waterNote);
+        var note = $"{bitmap.Width}×{bitmap.Height}、像素 {key.PixelSize} 碼、vnavmesh {elapsed.TotalMilliseconds:F0} ms；可走 {before}→{after} 格{waterNote}";
         if (request.Previous is not null && after <= before) {
             Service.Log.Information($"[Mappy] 地形：區域 {key.Territory} 地圖 {key.MapId} 從 ({position.X:F0}, {position.Z:F0}) 補建沒有新範圍（{note}）。");
-            return new NavTerrainResult(request.Generation, key, NavTerrainStatus.Ready, string.Empty, null, null);
+            return new NavTerrainResult(request.Generation, key, NavTerrainStatus.Ready, string.Empty, null, null, true, water);
         }
 
-        var texture = CreateNavTerrainTexture(merged, request.Transform);
+        var texture = CreateNavTerrainTexture(merged, request.Transform, water);
         var saved = SaveNavTerrainCache(request, merged);
         Service.Log.Information($"[Mappy] 地形：區域 {key.Territory} 地圖 {key.MapId} 從 ({position.X:F0}, {position.Z:F0}) {(request.Previous is null ? "建圖" : "補建")}（{note}；{saved}）。");
-        return new NavTerrainResult(request.Generation, key, NavTerrainStatus.Ready, string.Empty, merged, texture);
+        return new NavTerrainResult(request.Generation, key, NavTerrainStatus.Ready, string.Empty, merged, texture, true, water);
 
         NavTerrainResult Fail(NavTerrainStatus status, string detail) => new(request.Generation, key, status, detail, null, null);
     }
 
-    private static IDalamudTextureWrap CreateNavTerrainTexture(NavBitmap bitmap, MapTexelTransform transform)
-        => Service.TextureProvider.CreateFromRaw(RawImageSpecification.Rgba32(MapTexelTransform.Size, MapTexelTransform.Size), NavTerrainMath.Render(bitmap, transform));
+    private static IDalamudTextureWrap CreateNavTerrainTexture(NavBitmap bitmap, MapTexelTransform transform, MapWaterMask? water)
+        => Service.TextureProvider.CreateFromRaw(RawImageSpecification.Rgba32(MapTexelTransform.Size, MapTexelTransform.Size), NavTerrainMath.Render(bitmap, transform, water));
+
+    // 執行緒池上。前景讀不到、不是 2048 BC1、判不出水都當作沒有水（照舊畫灰階地形），同一張圖不再重判；note 進記錄檔。
+    private static MapWaterMask? ResolveNavTerrainWater(NavTerrainRequest request, out string note)
+    {
+        note = string.Empty;
+        if (request.WaterLoaded) return request.Water;
+
+        try {
+            var foreground = GetTexFile(request.FgTexPath);
+            var rgba = foreground is null ? null : MapTextureBlend.TryDecodeBc1(foreground);
+            var water = rgba is null ? null : MapWaterMask.Detect(rgba);
+            note = rgba is null ? "；水：讀不到前景，不畫水" : $"；水 {water?.Fraction ?? 0.0f:P1}";
+            return water;
+        }
+        catch (Exception exception) {
+            note = $"；水：判定失敗（{exception.GetType().Name}: {exception.Message}），不畫水";
+            return null;
+        }
+    }
 
     private NavTerrainResult LoadNavTerrainCache(NavTerrainRequest request)
     {
@@ -476,8 +507,9 @@ public unsafe partial class MapRenderer
             return empty;
         }
 
-        var texture = CreateNavTerrainTexture(bitmap, request.Transform);
-        return new NavTerrainResult(request.Generation, key, NavTerrainStatus.Off, string.Empty, bitmap, texture);
+        var water = ResolveNavTerrainWater(request, out _);
+        var texture = CreateNavTerrainTexture(bitmap, request.Transform, water);
+        return new NavTerrainResult(request.Generation, key, NavTerrainStatus.Off, string.Empty, bitmap, texture, true, water);
     }
 
     // 暫存檔寫完、讀回驗過才覆蓋；小檔帶點陣的雜湊，兩檔換到一半中斷時讀取端會發現對不上。

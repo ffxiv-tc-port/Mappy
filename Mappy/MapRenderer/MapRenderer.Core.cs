@@ -420,7 +420,7 @@ public unsafe partial class MapRenderer : IDisposable
             return null;
         }
 
-        styleNote = info.LandDetected ? $"；深色：陸地約 {info.LandFraction:P1}" : "；深色：判不出陸地，整張改用灰階";
+        styleNote = (info.LandDetected ? $"；深色：陸地約 {info.LandFraction:P1}" : "；深色：判不出陸地，整張改用灰階") + (info.WaterFraction > 0 ? $"、水約 {info.WaterFraction:P1}" : string.Empty);
         return converted;
     }
 

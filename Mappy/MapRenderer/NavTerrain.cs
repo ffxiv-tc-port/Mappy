@@ -275,8 +275,9 @@ public static class NavTerrainMath
     /// <summary>
     /// 可走格→陸地灰、牆線（不可走且上下左右有可走）→亮灰、其餘→深色底，全部不透明。
     /// 擋住的地方刻意和圖外同色（不用 BMR 的擋住灰）：地圖上不會出現「地形圖範圍」的矩形邊界。
+    /// 有水遮罩時，水裡的可走格（水底、可游泳的水面）畫成 Seabed、水裡的其餘格畫成 Water；牆線不變。
     /// </summary>
-    public static byte[] Colorize(ReadOnlySpan<byte> walk)
+    public static byte[] Colorize(ReadOnlySpan<byte> walk, MapWaterMask? water = null)
     {
         if (walk.Length != Size * Size) throw new ArgumentException("需要 2048×2048", nameof(walk));
 
@@ -290,19 +291,31 @@ public static class NavTerrainMath
             var row = y * Size;
             for (var x = 0; x < Size; x++) {
                 var i = row + x;
-                pixels[i] = walk[i] != 0 ? land
-                    : x > 0 && walk[i - 1] != 0 || x + 1 < Size && walk[i + 1] != 0 || y > 0 && walk[i - Size] != 0 || y + 1 < Size && walk[i + Size] != 0 ? wall
-                    : background;
+                var walkable = walk[i] != 0;
+                if (!walkable && (x > 0 && walk[i - 1] != 0 || x + 1 < Size && walk[i + 1] != 0 || y > 0 && walk[i - Size] != 0 || y + 1 < Size && walk[i + Size] != 0)) {
+                    pixels[i] = wall;
+                    continue;
+                }
+
+                var amount = water?.AmountAt(x, y) ?? 0.0f;
+                pixels[i] = amount <= 0.0f ? walkable ? land : background
+                    : walkable ? Blend(MapDarkPalette.Land, MapDarkPalette.Seabed, amount) : Blend(MapDarkPalette.Background, MapDarkPalette.Water, amount);
             }
         }
 
         return rgba;
     }
 
-    public static byte[] Render(NavBitmap bitmap, MapTexelTransform transform) => Colorize(SampleWalkable(bitmap, transform));
+    public static byte[] Render(NavBitmap bitmap, MapTexelTransform transform, MapWaterMask? water = null) => Colorize(SampleWalkable(bitmap, transform), water);
 
     // R8G8B8A8 的記憶體順序在小端 uint 裡是 ABGR。
     private static uint Opaque(byte gray) => 0xFF000000u | gray * 0x010101u;
+
+    private static uint Blend(byte gray, Vector3 color, float amount)
+    {
+        var mixed = Vector3.Lerp(new Vector3(gray), color, amount);
+        return 0xFF000000u | (uint)(mixed.Z + 0.5f) << 16 | (uint)(mixed.Y + 0.5f) << 8 | (uint)(mixed.X + 0.5f);
+    }
 }
 
 /// <summary>磁碟快取 BMP 旁的小檔：點陣的世界原點（BMP 裡沒有）與點陣位元組的雜湊。</summary>

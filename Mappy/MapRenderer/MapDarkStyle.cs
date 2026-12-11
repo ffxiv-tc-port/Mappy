@@ -9,6 +9,7 @@ namespace Mappy.MapRenderer;
 /// 契約：只取前景、不乘羊皮紙底紋；輸出 2048×2048 灰階 RGBA，GPU 透明的像素維持 (0,0,0,0)。
 /// 陸地＝被懸崖陰影（比紙色暗很多）或亮白區包住、從圖邊走不到的區域，以 4×4 像素格判定、邊界雙線性平滑；
 /// 判定不出來（幾乎全是或全不是陸地）就退回單純的灰階壓暗，<see cref="DarkStyleInfo.LandDetected"/> 為 false。
+/// 水（<see cref="MapWaterMask"/>）不論陸地判不判得出來都蓋上藍灰：水面到水底兩階之間依原圖亮度深淺，海底的明暗與等深線看得出來。
 /// </summary>
 public static class MapDarkStyle
 {
@@ -22,6 +23,10 @@ public static class MapDarkStyle
     private const float RimStrength = 0.6f;
     private const float OutsideDetailScale = 0.08f;
     private const float OutsideDetailMax = 8.0f;
+
+    // 水色在 Water→Seabed 之間的位置：中位亮度落在 WaterBase，亮一階（淺水、海岸）往 Seabed、暗的等深線往 Water。
+    private const float WaterBase = 0.35f;
+    private const float WaterDetailScale = 1.0f / 40.0f;
 
     // 有獨立底紋的地圖，圖外是一整片平的填色；只有前景的地圖自帶羊皮紙，陸地外圍的陰影淡得多。
     private const int WallDarkThreshold = 35;
@@ -69,6 +74,7 @@ public static class MapDarkStyle
 
         if (opaque == 0) return default;
 
+        var water = MapWaterMask.Detect(rgba);
         var paper = ArgMax(histogram);
         var wall = new byte[Grid * Grid];
         var cellLuma = new byte[Grid * Grid];
@@ -85,15 +91,50 @@ public static class MapDarkStyle
             landHistogram[cellLuma[cell]]++;
         }
 
+        var waterTone = WaterTone(water, cellLuma);
+        var waterFraction = water?.Fraction ?? 0.0f;
         var landFraction = landCells / (float)(Grid * Grid);
         if (landFraction < MinLandFraction || landFraction > MaxLandFraction) {
-            ApplyFallback(rgba, histogram, opaque);
-            return new DarkStyleInfo(false, landFraction, paper, -1, dropped);
+            ApplyFallback(rgba, histogram, opaque, water, waterTone);
+            return new DarkStyleInfo(false, landFraction, paper, -1, dropped, waterFraction);
         }
 
         var land = Median(landHistogram, landCells);
-        ApplyLandMapping(rgba, inside, paper, land);
-        return new DarkStyleInfo(true, landFraction, paper, land, dropped);
+        ApplyLandMapping(rgba, inside, paper, land, water, waterTone);
+        return new DarkStyleInfo(true, landFraction, paper, land, dropped, waterFraction);
+    }
+
+    /// <summary>原圖亮度→Water（0）～Seabed（1）之間的位置；以水格的中位亮度為基準。沒有水回 null。</summary>
+    private static float[]? WaterTone(MapWaterMask? water, byte[] cellLuma)
+    {
+        if (water is null) return null;
+
+        Span<int> histogram = stackalloc int[256];
+        var count = 0;
+        for (var cell = 0; cell < water.Cells.Length; cell++) {
+            if (water.Cells[cell] == 0) continue;
+            histogram[cellLuma[cell]]++;
+            count++;
+        }
+
+        var median = Median(histogram, count);
+        var tone = new float[256];
+        for (var luma = 0; luma < 256; luma++) tone[luma] = Math.Clamp(WaterBase + (luma - median) * WaterDetailScale, 0.0f, 1.0f);
+        return tone;
+    }
+
+    private static void WritePixel(byte[] rgba, int index, float gray, float waterAmount, float waterTone)
+    {
+        if (waterAmount <= 0.0f) {
+            rgba[index] = rgba[index + 1] = rgba[index + 2] = (byte)Math.Clamp((int)(gray + 0.5f), 0, 255);
+            return;
+        }
+
+        var color = Vector3.Lerp(MapDarkPalette.Water, MapDarkPalette.Seabed, waterTone);
+        color = Vector3.Lerp(new Vector3(gray), color, waterAmount);
+        rgba[index] = (byte)Math.Clamp((int)(color.X + 0.5f), 0, 255);
+        rgba[index + 1] = (byte)Math.Clamp((int)(color.Y + 0.5f), 0, 255);
+        rgba[index + 2] = (byte)Math.Clamp((int)(color.Z + 0.5f), 0, 255);
     }
 
     private static int Luma(byte[] rgba, int index) => (rgba[index] * 54 + rgba[index + 1] * 183 + rgba[index + 2] * 19) >> 8;
@@ -359,7 +400,7 @@ public static class MapDarkStyle
                && centerX >= sheetWidth * 0.40f && centerX <= sheetWidth * 0.60f && centerY < sheetHeight * 0.35f;
     }
 
-    private static void ApplyLandMapping(byte[] rgba, byte[] inside, int paper, int land)
+    private static void ApplyLandMapping(byte[] rgba, byte[] inside, int paper, int land, MapWaterMask? water, float[]? waterTone)
     {
         Span<float> insideTone = stackalloc float[256];
         Span<float> outsideTone = stackalloc float[256];
@@ -407,8 +448,7 @@ public static class MapDarkStyle
                 var rim = Math.Clamp(1.0f - MathF.Abs(amount - 0.5f) * 4.0f, 0.0f, 1.0f);
                 tone += rim * (RimLevel - tone) * RimStrength;
 
-                var gray = (byte)Math.Clamp((int)(tone + 0.5f), 0, 255);
-                rgba[index] = rgba[index + 1] = rgba[index + 2] = gray;
+                WritePixel(rgba, index, tone, water?.AmountAt(x, y) ?? 0.0f, waterTone?[luma] ?? 0.0f);
             }
         }
     }
@@ -432,7 +472,7 @@ public static class MapDarkStyle
     }
 
     // 判不出陸地時：亮度依 2%～98% 分位拉成底色到陸地灰。
-    private static void ApplyFallback(byte[] rgba, ReadOnlySpan<int> histogram, int opaque)
+    private static void ApplyFallback(byte[] rgba, ReadOnlySpan<int> histogram, int opaque, MapWaterMask? water, float[]? waterTone)
     {
         int low = 0, high = 255, seen = 0;
         for (var level = 0; level < 256; level++) {
@@ -451,17 +491,19 @@ public static class MapDarkStyle
 
         for (var index = 0; index < rgba.Length; index += 4) {
             if (rgba[index + 3] == 0) continue;
-            rgba[index] = rgba[index + 1] = rgba[index + 2] = tones[Luma(rgba, index)];
+            var luma = Luma(rgba, index);
+            var pixel = index / 4;
+            WritePixel(rgba, index, tones[luma], water?.AmountAt(pixel % Size, pixel / Size) ?? 0.0f, waterTone?[luma] ?? 0.0f);
         }
     }
 
     /// <summary>
-    /// 色相、飽和度不變，只把 HSL 亮度拉到對 #141414 底至少 4.5:1（WCAG 對比）；已經夠亮的原樣回傳。
+    /// 色相、飽和度不變，只把 HSL 亮度拉到對 #141414 底與水面（<see cref="MapDarkPalette.Water"/>）都至少 4.5:1（WCAG 對比）；已經夠亮的原樣回傳。
     /// </summary>
     public static Vector3 LiftForDarkBackground(Vector3 rgb)
     {
         const float minimumContrast = 4.5f;
-        var backgroundLuminance = RelativeLuminance(new Vector3(BackgroundLevel / 255.0f));
+        var backgroundLuminance = MathF.Max(RelativeLuminance(new Vector3(BackgroundLevel / 255.0f)), RelativeLuminance(MapDarkPalette.Water / 255.0f));
         var targetLuminance = minimumContrast * (backgroundLuminance + 0.05f) - 0.05f;
         if (RelativeLuminance(rgb) >= targetLuminance) return rgb;
 
@@ -521,5 +563,5 @@ public static class MapDarkStyle
     }
 }
 
-/// <summary>深色轉換的結果摘要（給記錄檔與離線探針）。LandLuma 在退回時是 -1。</summary>
-public readonly record struct DarkStyleInfo(bool LandDetected, float LandFraction, int PaperLevel, int LandLuma, int DroppedRegions);
+/// <summary>深色轉換的結果摘要（給記錄檔與離線探針）。LandLuma 在退回時是 -1；WaterFraction 是判成水的格子比例（沒有水＝0）。</summary>
+public readonly record struct DarkStyleInfo(bool LandDetected, float LandFraction, int PaperLevel, int LandLuma, int DroppedRegions, float WaterFraction);
