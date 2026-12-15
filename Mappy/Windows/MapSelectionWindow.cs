@@ -2,6 +2,7 @@
 using System.Linq;
 using System.Numerics;
 using Dalamud.Interface.Utility;
+using Mappy.Classes;
 using KamiLib.Window;
 using Lumina.Excel.Sheets;
 using Mappy.Classes.SelectionWindowComponents;
@@ -13,9 +14,11 @@ public class MapSelectionWindow : SelectionWindowBase<DrawableOption>
 {
     protected override bool AllowMultiSelect => false;
 
-    protected override float SelectionHeight => 75.0f * ImGuiHelpers.GlobalScale;
+    protected override float SelectionHeight => UiScale.FontPx(75.0f);
 
-    public MapSelectionWindow() : base(new Vector2(500.0f, 800.0f), alternativeName: "地圖選擇")
+    private static readonly Vector2 DesignMinSize = new(500.0f, 800.0f);
+
+    public MapSelectionWindow() : base(DesignMinSize, alternativeName: "地圖選擇")
     {
         var maps = Service.DataManager.GetExcelSheet<Map>()
             .Where(map => map is { PlaceName.RowId: not 0, TerritoryType.ValueNullable.LoadingImage.RowId: not 0, })
@@ -43,6 +46,12 @@ public class MapSelectionWindow : SelectionWindowBase<DrawableOption>
             .ToList();
 
         SelectionOptions.RemoveAll(option => option.Map.RowId is 0);
+    }
+
+    public override void PreDraw()
+    {
+        base.PreDraw();
+        SizeConstraints = UiScale.MinWindowSize(DesignMinSize, fixedSize: true);
     }
 
     protected override void DrawSelection(DrawableOption option)

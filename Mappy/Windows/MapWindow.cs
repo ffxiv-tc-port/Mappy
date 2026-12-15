@@ -1,4 +1,6 @@
-﻿using System.Drawing;
+﻿using System;
+using System.Diagnostics;
+using System.Drawing;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Keys;
@@ -31,10 +33,24 @@ public class MapWindow : Window
     private uint lastMapId;
     private uint lastAreaPlaceNameId;
     private uint lastSubAreaPlaceNameId;
+    private uint lastMissingMapId;
+    private bool territoryInfoMissingLogged;
 
     private readonly MapToolbar mapToolbar = new();
     private readonly MapCoordinateBar mapCoordinateBar = new();
     private readonly MapContextMenu mapContextMenu = new();
+    private readonly MapLocationCard mapLocationCard = new();
+    private readonly DeferredSaveGate boundsSaveGate = new();
+    private readonly ChromeFade toolbarFade = new();
+    private readonly FollowReturnState followReturn = new();
+
+    /// <summary>跟隨開著、但因為拖曳暫時離開（或正在回程）。</summary>
+    public bool IsFollowAway => System.SystemConfig.FollowPlayer && followReturn.IsAway;
+
+    /// <summary>暫離中按了跟隨／置中玩家：立刻平滑回到角色。</summary>
+    public void ReturnToFollow() => followReturn.ReturnNow(NowSeconds(), System.MapRenderer.DrawOffset);
+
+    private static double NowSeconds() => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
     public MapWindow() : base("###MappyMapWindow", new Vector2(400.0f, 250.0f))
     {
@@ -44,7 +60,29 @@ public class MapWindow : Window
         RegisterCommands();
     }
 
-    public override bool DrawConditions() => IntegrationsController.ShouldShowMap();
+    /// <remarks>繪製路徑直接解參 AgentMap，取不到的那一幀就在這裡整個不畫。</remarks>
+    public override unsafe bool DrawConditions() => IntegrationsController.ShouldShowMap() && AgentMap.Instance() is not null;
+
+    public override void PreDraw()
+    {
+        base.PreDraw();
+        ForceMainWindow = ShouldStayInGameViewport();
+    }
+
+    private static bool HidesBackground() => System.SystemConfig.HideWindowBackground || System.SystemConfig.HideWindowFrame;
+
+    // 視窗只要有一角超出遊戲畫面，ImGui 就把它放進自己的 OS 視窗；實機上那個視窗是黑底，隱藏的背景與淡化都透不到遊戲畫面。
+    // 只在視窗中心還在遊戲畫面內時才固定（刻意不全部固定：整個拖到別的螢幕的視窗被固定回來會看不見）。
+    private static bool ShouldStayInGameViewport()
+    {
+        if (!HidesBackground()) return false;
+
+        var mainViewport = ImGui.GetMainViewport();
+        var center = System.SystemConfig.WindowPosition + System.SystemConfig.WindowSize / 2.0f;
+        var min = mainViewport.Pos;
+        var max = mainViewport.Pos + mainViewport.Size;
+        return center.X >= min.X && center.Y >= min.Y && center.X < max.X && center.Y < max.Y;
+    }
 
     public override void PreOpenCheck()
     {
@@ -52,11 +90,15 @@ public class MapWindow : Window
             IsOpen = true;
         }
 
-        if (Service.ClientState is { IsLoggedIn: false } or { IsPvP: true }) IsOpen = false;
+        if (Service.ClientState is { IsLoggedIn: false }) IsOpen = false;
+        if (IntegrationsController.IsPvPBlocked()) IsOpen = false;
     }
 
     public override void OnOpen()
     {
+        // 拖曳暫離只在這一次開著的地圖有效，重開就照一般跟隨。
+        followReturn.Reset();
+
         if (ProcessingCommand) {
             ProcessingCommand = false;
             System.SystemConfig.FollowPlayer = false;
@@ -69,7 +111,7 @@ public class MapWindow : Window
         }
 
         switch (System.SystemConfig.CenterOnOpen) {
-            case CenterTarget.Player when Service.ClientState.LocalPlayer is { } localPlayer:
+            case CenterTarget.Player when Service.ObjectTable.LocalPlayer is { } localPlayer:
                 System.MapRenderer.CenterOnGameObject(localPlayer);
                 break;
 
@@ -98,7 +140,18 @@ public class MapWindow : Window
 
         MapDrawOffset = ImGui.GetCursorScreenPos();
         using var fade = ImRaii.PushStyle(ImGuiStyleVar.Alpha, System.SystemConfig.FadePercent, ShouldFade());
-        using (var renderChild = ImRaii.Child("render_child", ImGui.GetContentRegionAvail(), false, ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoScrollbar)) {
+
+        // 隱藏背景時子視窗的 ChildBg 也不畫：Dalamud 樣式的 ChildBg 可能不透明，會在地圖貼圖外留一塊深色底。
+        // 深色風格且沒隱藏背景時，地圖以外的區域用地圖底色，看起來接成一片。
+        ImRaii.IEndObject renderChild;
+        var hidesBackground = HidesBackground();
+        var darkBackground = !hidesBackground && System.SystemConfig.MapStyle is MapStyle.Dark;
+        using (ImRaii.PushColor(ImGuiCol.ChildBg, Vector4.Zero, hidesBackground))
+        using (ImRaii.PushColor(ImGuiCol.ChildBg, Mappy.MapRenderer.MapDarkPalette.BackgroundColor, darkBackground)) {
+            renderChild = ImRaii.Child("render_child", ImGui.GetContentRegionAvail(), false, ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoScrollbar);
+        }
+
+        using (renderChild) {
             if (!renderChild) return;
             if (!System.SystemConfig.AcceptedSpoilerWarning) {
                 DrawSpoilerWarning();
@@ -110,6 +163,7 @@ public class MapWindow : Window
             // Reset Draw Position for Overlay Extras
             ImGui.SetCursorPos(Vector2.Zero);
             DrawToolbar();
+            DrawLocationCard();
             DrawCoordinateBar();
         }
 
@@ -119,6 +173,9 @@ public class MapWindow : Window
 
         // Process Inputs
         ProcessInputs();
+
+        // 在淡化樣式還推著時畫，懸停卡照舊跟著地圖淡化（TooltipFollowsMapFade）。
+        HoverCard.Draw();
     }
 
     private void DrawMapElements()
@@ -133,6 +190,11 @@ public class MapWindow : Window
 
     private void DrawToolbar()
     {
+        if (System.SystemConfig.ChromeStyle is ChromeStyle.Card) {
+            DrawCardToolbar();
+            return;
+        }
+
         if (!ShouldShowToolbar()) return;
 
         using (ImRaii.Group()) {
@@ -144,17 +206,78 @@ public class MapWindow : Window
         }
     }
 
+    // 卡片樣式：滑鼠離開地圖（且沒有開著工具列選單）一秒後淡出；完全透明時整個不畫，不擋住底下的地圖與別的插件。
+    private void DrawCardToolbar()
+    {
+        var alpha = GetCardToolbarAlpha();
+        if (alpha <= 0.0f) return;
+
+        var fading = alpha < 1.0f;
+        using var fadeStyle = ImRaii.PushStyle(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * alpha, fading);
+
+        using (ImRaii.Group()) {
+            mapToolbar.DrawCard();
+        }
+
+        if (ImGui.IsItemHovered()) {
+            HoveredFlags |= HoverFlags.Toolbar;
+        }
+    }
+
+    private float GetCardToolbarAlpha()
+    {
+        var now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+        var active = HoveredFlags.Any() || mapToolbar.IsPopupOpen;
+        var alpha = toolbarFade.Update(now, active);
+
+        if (isDragStarted) return 0.0f;
+        if (System.SystemConfig.AlwaysShowToolbar) return 1.0f;
+        if (System.SystemConfig.ShowToolbarOnHover) return alpha;
+
+        return 0.0f;
+    }
+
     private void DrawCoordinateBar()
     {
         if (!System.SystemConfig.ShowCoordinateBar) return;
 
         using (ImRaii.Group()) {
-            mapCoordinateBar.Draw(HoveredFlags.HasFlag(HoverFlags.MapTexture), MapDrawOffset);
+            if (System.SystemConfig.ChromeStyle is ChromeStyle.Card) {
+                mapCoordinateBar.DrawCard(HoveredFlags.HasFlag(HoverFlags.MapTexture), MapDrawOffset);
+            }
+            else {
+                mapCoordinateBar.Draw(HoveredFlags.HasFlag(HoverFlags.MapTexture), MapDrawOffset);
+            }
         }
 
         if (ImGui.IsItemHovered()) {
             HoveredFlags |= HoverFlags.CoordinateBar;
         }
+    }
+
+    private void DrawLocationCard()
+    {
+        if (!System.SystemConfig.HideWindowFrame || !System.SystemConfig.ShowLocationCard) return;
+
+        var margin = UiScale.FontPx(CardTheme.Margin);
+        var width = ImGui.GetContentRegionMax().X;
+        var minimumWidth = UiScale.FontPx(80.0f);
+
+        // 卡片工具列在頂部置中：左邊放得下就並排，放不下就排到工具列下方；經典工具列是整寬帶，一律排在它下方。
+        Vector2 position;
+        float maxWidth;
+        if (System.SystemConfig.ChromeStyle is ChromeStyle.Card) {
+            var toolbar = mapToolbar.LastCardSize;
+            var besideWidth = (width - toolbar.X) / 2.0f - margin * 2.0f;
+            (position, maxWidth) = besideWidth >= minimumWidth
+                ? (new Vector2(margin, margin), besideWidth)
+                : (new Vector2(margin, margin * 2.0f + toolbar.Y), width * 0.45f);
+        }
+        else {
+            (position, maxWidth) = (new Vector2(margin, UiScale.FontPx(33.0f) + margin), width * 0.45f);
+        }
+
+        mapLocationCard.Draw(position, MathF.Max(maxWidth, minimumWidth));
     }
 
     private bool ShouldShowToolbar()
@@ -168,43 +291,81 @@ public class MapWindow : Window
 
     private unsafe void UpdateTitle()
     {
-        var mapChanged = lastMapId != AgentMap.Instance()->SelectedMapId;
-        var areaChanged = lastAreaPlaceNameId != TerritoryInfo.Instance()->AreaPlaceNameId;
-        var subAreaChanged = lastSubAreaPlaceNameId != TerritoryInfo.Instance()->SubAreaPlaceNameId;
+        // 建構子（插件載入當下）也會走到：AgentModule 還沒建好或 TerritoryInfo 位址解不出時不改標題，不讓插件載入失敗。
+        var agentMap = AgentMap.Instance();
+        if (agentMap == null) return;
+
+        if (TerritoryInfo.Addresses.Instance.Value == 0) {
+            if (!territoryInfoMissingLogged) {
+                territoryInfoMissingLogged = true;
+                Service.Log.Warning("[Mappy] 找不到 TerritoryInfo 的位址（遊戲改版後特徵碼對不上），地圖視窗標題不顯示地區名稱，其餘功能照常。");
+            }
+            return;
+        }
+
+        var territoryInfo = TerritoryInfo.Instance();
+
+        var mapChanged = lastMapId != agentMap->SelectedMapId;
+        var areaChanged = lastAreaPlaceNameId != territoryInfo->AreaPlaceNameId;
+        var subAreaChanged = lastSubAreaPlaceNameId != territoryInfo->SubAreaPlaceNameId;
         var locationChanged = mapChanged || areaChanged || subAreaChanged;
 
         if (!locationChanged) return;
         var subLocationString = string.Empty;
-        var mapData = Service.DataManager.GetExcelSheet<Map>().GetRow(AgentMap.Instance()->SelectedMapId);
+        var regionName = string.Empty;
+        var mapName = string.Empty;
+        var areaName = string.Empty;
+        var subAreaName = string.Empty;
 
-        if (System.SystemConfig.ShowRegionLabel) {
-            var mapRegionName = mapData.PlaceNameRegion.Value.Name.ExtractText();
-            subLocationString += $" - {mapRegionName}";
+        // 台服的 Map 表不保證涵蓋所有區域（PvP／新內容尤其），GetRow 對缺列會擲例外。
+        // 查不到就不加標題文字，並印一行 Information 級診斷。
+        var selectedMapId = agentMap->SelectedMapId;
+        var mapData = Service.DataManager.GetExcelSheet<Map>().GetRowOrDefault(selectedMapId);
+
+        if (mapData is null) {
+            if (lastMissingMapId != selectedMapId) {
+                lastMissingMapId = selectedMapId;
+                Service.Log.Information($"[Mappy] Map 表中找不到 MapId {selectedMapId}，本次不套用地圖標題文字。");
+            }
         }
+        else {
+            if (System.SystemConfig.ShowRegionLabel) {
+                var mapRegionName = mapData.Value.PlaceNameRegion.ValueNullable?.Name.ExtractText() ?? string.Empty;
+                if (mapRegionName != string.Empty) subLocationString += $" - {mapRegionName}";
+                regionName = mapRegionName;
+            }
 
-        if (System.SystemConfig.ShowMapLabel) {
-            var mapName = mapData.PlaceName.Value.Name.ExtractText();
-            subLocationString += $" - {mapName}";
+            if (System.SystemConfig.ShowMapLabel) {
+                mapName = mapData.Value.PlaceName.ValueNullable?.Name.ExtractText() ?? string.Empty;
+                if (mapName != string.Empty) subLocationString += $" - {mapName}";
+            }
         }
 
         // Don't show specific locations if we aren't there.
-        if (AgentMap.Instance()->SelectedMapId == AgentMap.Instance()->CurrentMapId) {
-            if (TerritoryInfo.Instance()->AreaPlaceNameId is not 0 && System.SystemConfig.ShowAreaLabel) {
-                var areaLabel = Service.DataManager.GetExcelSheet<PlaceName>().GetRow(TerritoryInfo.Instance()->AreaPlaceNameId);
-                subLocationString += $" - {areaLabel.Name}";
+        if (agentMap->SelectedMapId == agentMap->CurrentMapId) {
+            if (territoryInfo->AreaPlaceNameId is not 0 && System.SystemConfig.ShowAreaLabel) {
+                var areaLabel = Service.DataManager.GetExcelSheet<PlaceName>().GetRowOrDefault(territoryInfo->AreaPlaceNameId);
+                if (areaLabel is not null) {
+                    subLocationString += $" - {areaLabel.Value.Name}";
+                    areaName = areaLabel.Value.Name.ExtractText();
+                }
             }
 
-            if (TerritoryInfo.Instance()->SubAreaPlaceNameId is not 0 && System.SystemConfig.ShowSubAreaLabel) {
-                var subAreaLabel = Service.DataManager.GetExcelSheet<PlaceName>().GetRow(TerritoryInfo.Instance()->SubAreaPlaceNameId);
-                subLocationString += $" - {subAreaLabel.Name}";
+            if (territoryInfo->SubAreaPlaceNameId is not 0 && System.SystemConfig.ShowSubAreaLabel) {
+                var subAreaLabel = Service.DataManager.GetExcelSheet<PlaceName>().GetRowOrDefault(territoryInfo->SubAreaPlaceNameId);
+                if (subAreaLabel is not null) {
+                    subLocationString += $" - {subAreaLabel.Value.Name}";
+                    subAreaName = subAreaLabel.Value.Name.ExtractText();
+                }
             }
         }
 
         WindowName = $"Mappy 地圖{subLocationString}###MappyMapWindow";
+        mapLocationCard.SetLocation([regionName, mapName, areaName, subAreaName]);
 
-        lastMapId = AgentMap.Instance()->SelectedMapId;
-        lastAreaPlaceNameId = TerritoryInfo.Instance()->AreaPlaceNameId;
-        lastSubAreaPlaceNameId = TerritoryInfo.Instance()->SubAreaPlaceNameId;
+        lastMapId = agentMap->SelectedMapId;
+        lastAreaPlaceNameId = territoryInfo->AreaPlaceNameId;
+        lastSubAreaPlaceNameId = territoryInfo->SubAreaPlaceNameId;
     }
 
     public void RefreshTitle()
@@ -273,13 +434,41 @@ public class MapWindow : Window
             AgentMap.Instance()->Hide();
         }
 
-        if (System.SystemConfig.FollowPlayer && Service.ClientState is { LocalPlayer: { } localPlayer }) {
-            System.MapRenderer.CenterOnGameObject(localPlayer);
-        }
+        UpdateFollow();
 
         if (System.SystemConfig.LockCenterOnMap) {
             System.SystemConfig.FollowPlayer = false;
             System.MapRenderer.DrawOffset = Vector2.Zero;
+        }
+    }
+
+    private unsafe void UpdateFollow()
+    {
+        if (!System.SystemConfig.FollowPlayer) {
+            followReturn.Reset();
+            return;
+        }
+
+        // 角色每幀重查、只取位置數值，不跨幀保存物件。
+        if (Service.ObjectTable is not { LocalPlayer: { } localPlayer }) return;
+
+        var playerCoordinate = new Vector2(localPlayer.Position.X, localPlayer.Position.Z);
+        var now = NowSeconds();
+
+        if (followReturn.Phase is FollowReturnPhase.Suspended) {
+            var agent = AgentMap.Instance();
+            followReturn.Update(now, System.MapRenderer.DrawOffset, System.SystemConfig.FollowReturnTrigger, System.SystemConfig.FollowReturnIdleSeconds,
+                localPlayer.Position, IsFocused, agent->SelectedMapId == agent->CurrentMapId);
+        }
+
+        switch (followReturn.Phase) {
+            case FollowReturnPhase.Following:
+                System.MapRenderer.CenterOnCoordinate(playerCoordinate);
+                break;
+
+            case FollowReturnPhase.Returning:
+                System.MapRenderer.DrawOffset = followReturn.ReturnOffset(now, MapRenderer.MapRenderer.GetCenterOffset(playerCoordinate));
+                break;
         }
     }
 
@@ -288,6 +477,7 @@ public class MapWindow : Window
         var systemConfig = System.SystemConfig;
         var windowPosition = ImGui.GetWindowPos();
         var windowSize = ImGui.GetWindowSize();
+        var boundsChanged = false;
 
         if (!IsFocused) {
             if (windowPosition != systemConfig.WindowPosition) {
@@ -302,13 +492,18 @@ public class MapWindow : Window
             // If focused
             if (systemConfig.WindowPosition != windowPosition) {
                 systemConfig.WindowPosition = windowPosition;
-                SystemConfig.Save();
+                boundsChanged = true;
             }
 
             if (systemConfig.WindowSize != windowSize) {
                 systemConfig.WindowSize = windowSize;
-                SystemConfig.Save();
+                boundsChanged = true;
             }
+        }
+
+        // 拖曳／縮放中每幀都在變，只在放開滑鼠那一幀存一次（拖到一半失去焦點也照樣在放開後存）。
+        if (boundsSaveGate.Observe(boundsChanged, ImGui.IsMouseDown(ImGuiMouseButton.Left))) {
+            SystemConfig.Save();
         }
     }
 
@@ -323,10 +518,10 @@ public class MapWindow : Window
             ImGuiHelpers.CenteredText(warningLine2);
         }
 
-        ImGuiHelpers.ScaledDummy(30.0f);
+        UiScale.Dummy(30.0f);
         ImGui.SetCursorPosX(ImGui.GetContentRegionAvail().X / 3.0f);
         using (ImRaii.Disabled(!(ImGui.GetIO().KeyShift && ImGui.GetIO().KeyCtrl))) {
-            if (ImGui.Button("我瞭解了", new Vector2(ImGui.GetContentRegionAvail().X / 2.0f, 23.0f * ImGuiHelpers.GlobalScale))) {
+            if (ImGui.Button("我瞭解了", new Vector2(ImGui.GetContentRegionAvail().X / 2.0f, UiScale.FontPx(23.0f)))) {
                 System.SystemConfig.AcceptedSpoilerWarning = true;
                 SystemConfig.Save();
             }
@@ -343,7 +538,8 @@ public class MapWindow : Window
     {
         AgentMap.Instance()->Hide();
 
-        SystemConfig.Save();
+        // 每次關地圖都會走：交給框架執行緒下一幀寫檔。卸載路徑另由 MappyPlugin.Dispose 直接存一次。
+        SystemConfig.RequestSave();
     }
 
     private void ProcessMouseScroll()
@@ -351,6 +547,8 @@ public class MapWindow : Window
         if (System.SystemConfig.ZoomLocked) return;
         if (ImGui.GetIO().MouseWheel is 0) return;
         if (!HoveredFlags.HasFlag(HoverFlags.WindowInnerFrame)) return;
+
+        followReturn.Interact(NowSeconds());
 
         if (System.SystemConfig.UseLinearZoom) {
             MapRenderer.MapRenderer.Scale += System.SystemConfig.ZoomSpeed * ImGui.GetIO().MouseWheel;
@@ -371,6 +569,10 @@ public class MapWindow : Window
     private void ProcessMapDragEnd()
     {
         if (ImGui.IsMouseReleased(ImGuiMouseButton.Left)) {
+            if (isDragStarted) {
+                followReturn.EndDrag(NowSeconds(), Service.ObjectTable.LocalPlayer?.Position);
+            }
+
             isDragStarted = false;
         }
     }
@@ -381,7 +583,13 @@ public class MapWindow : Window
         if (ImGui.GetWindowSize() == lastWindowSize) {
             if (ImGui.IsItemClicked(ImGuiMouseButton.Left) && !isDragStarted) {
                 isDragStarted = true;
-                System.SystemConfig.FollowPlayer = false;
+
+                if (System.SystemConfig.FollowReturnAfterDrag && System.SystemConfig.FollowPlayer) {
+                    followReturn.BeginDrag();
+                }
+                else {
+                    System.SystemConfig.FollowPlayer = false;
+                }
             }
         }
         else {
@@ -412,6 +620,7 @@ public class MapWindow : Window
             ActivationPath = "/map/follow",
             Delegate = _ =>
             {
+                followReturn.Reset();
                 System.SystemConfig.FollowPlayer = true;
                 SystemConfig.Save();
             },
@@ -472,7 +681,7 @@ public class MapWindow : Window
             ActivationPath = "/center/player",
             Delegate = _ =>
             {
-                if (Service.ClientState.LocalPlayer is { } localPlayer) {
+                if (Service.ObjectTable.LocalPlayer is { } localPlayer) {
                     System.MapRenderer.CenterOnGameObject(localPlayer);
                 }
             },

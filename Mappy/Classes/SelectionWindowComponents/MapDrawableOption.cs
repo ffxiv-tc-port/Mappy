@@ -21,7 +21,7 @@ public class MapDrawableOption : DrawableOption
             ImGui.Image(texture.Handle, new Vector2(Width, Height), new Vector2(0.15f, 0.15f), new Vector2(0.85f, 0.85f));
         }
         else {
-            ImGuiHelpers.ScaledDummy(Width, Height);
+            ImGui.Dummy(new Vector2(Width, Height));
         }
     }
 

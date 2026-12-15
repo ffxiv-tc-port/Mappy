@@ -1,5 +1,8 @@
-﻿using Dalamud.Interface.GameFonts;
+﻿using System;
+using System.Linq;
+using Dalamud.Interface.GameFonts;
 using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using KamiLib.Classes;
 using KamiLib.CommandManager;
@@ -29,6 +32,8 @@ public sealed class MappyPlugin : IDalamudPlugin
         System.FlagConfig = FlagConfig.Load();
 
         System.Teleporter = new Teleporter(Service.PluginInterface);
+        System.LifestreamIpc = new LifestreamIpc();
+        System.VnavmeshIpc = new VnavmeshIpc();
 
         System.CommandManager = new CommandManager(Service.PluginInterface, "mappy");
 
@@ -44,8 +49,11 @@ public sealed class MappyPlugin : IDalamudPlugin
         System.FlagController = new FlagController();
         System.AreaMapController = new AddonAreaMapController();
         System.IntegrationsController = new IntegrationsController();
+        System.MarkerIpcController = new MarkerIpcController();
+        System.RouteOverlayController = new RouteOverlayController();
 
         Service.PluginInterface.UiBuilder.OpenMainUi += OpenMapWindow;
+        Service.Framework.Update += OnFrameworkUpdate;
 
         System.CommandManager.RegisterCommand(new ToggleCommandHandler
         {
@@ -74,15 +82,50 @@ public sealed class MappyPlugin : IDalamudPlugin
 
     private unsafe void OpenMapWindow() => AgentMap.Instance()->Show();
 
+    private static void OnFrameworkUpdate(IFramework framework)
+    {
+        // 其他執行緒（IPC 端點）只設存檔旗標，這裡在框架執行緒上真的寫檔。
+        SystemConfig.FlushPendingSave();
+        System.RouteOverlayController.Update();
+    }
+
     public void Dispose()
     {
+        Service.Framework.Update -= OnFrameworkUpdate;
+
         System.MapWindow.OnClose();
-        System.WindowManager.Dispose();
+
+        try {
+            CloseTransientWindows();
+            System.WindowManager.Dispose();
+        }
+        catch (Exception exception) {
+            // 視窗收尾失敗不可以擋住後面的 IPC 退註冊與 hook 釋放。
+            Service.Log.Error(exception, "[Mappy] 卸載時關閉視窗失敗，其餘清理照常進行。");
+        }
+
+        // Framework.Update 已退訂，RequestSave 不會再被 flush：卸載時直接存一次。
+        SystemConfig.Save();
+
+        System.VnavmeshIpc.Dispose();
+        System.RouteOverlayController.Dispose();
+        System.MarkerIpcController.Dispose();
         System.IntegrationsController.Dispose();
         System.AreaMapController.Dispose();
         System.FlagController.Dispose();
         System.MapRenderer.Dispose();
 
         Service.PluginInterface.UiBuilder.OpenMainUi -= OpenMapWindow;
+    }
+
+    // KamiLib WindowManager.Dispose 直接列舉 WindowSystem 的清單呼叫 OnClose，而清單類視窗的 OnClose 會把自己移出清單
+    // ＝列舉中改集合而擲例外。先用複本關掉常駐視窗以外的視窗，留給它列舉的只剩 OnClose 不改清單的那兩個。
+    private static void CloseTransientWindows()
+    {
+        foreach (var window in System.WindowManager.GetWindows<KamiLib.Window.Window>().ToArray()) {
+            if (ReferenceEquals(window, System.MapWindow) || ReferenceEquals(window, System.ConfigWindow)) continue;
+
+            window.OnClose();
+        }
     }
 }
