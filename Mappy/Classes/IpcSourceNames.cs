@@ -13,7 +13,6 @@ public static class IpcSourceNames
         ["TCToolbox.AetherCurrents"] = "風脈泉（TCToolbox）",
         ["TCToolbox.CustomDeliveries"] = "老主顧交易（TCToolbox）",
         ["TCToolbox.HuntTrain"] = "狩獵列車（TCToolbox）",
-        ["TCToolbox.PalacePal"] = "深層迷宮陷阱與寶藏（TCToolbox）",
         ["TCToolbox.QuestionableStep"] = "任務進度（TCToolbox）",
         ["XivTreasureParty"] = "寶物地圖（XivTreasureParty）",
         ["BOCCHI"] = "新月島（BOCCHI）",
